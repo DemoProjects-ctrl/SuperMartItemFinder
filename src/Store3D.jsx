@@ -5,8 +5,38 @@ import {Box,RotateCcw,ZoomIn,ZoomOut} from 'lucide-react';
 const palette={shelf:0x9d805d,wall:0xe2ded5,aisle:0xc7d7ce,entrance:0x5eaf90,exit:0xdfab65,checkout:0x9c7955,stairs:0x928da0,lift:0x8297aa};
 const packaging=[0x83aa58,0xcd674b,0xdfb344,0x568b98,0xc1d3ad,0xbc9165,0xf3e5ce,0x3f7858,0xa34e55];
 const heightOf=f=>f.z??(f.type==='shelf'?1.8:f.type==='wall'?2.8:f.type==='checkout'?1.05:f.type==='lift'?2.6:f.type==='stairs'?1.5:.05);
+// SVG projection preserves the measured model even when WebGL is unavailable.
+function Isometric({layout,selected,path,coordinates,onFixture, angle,zoom}){
+ const w=layout.width,h=layout.height,a=Math.PI/4+angle*Math.PI/2,c=Math.cos(a),s=Math.sin(a);
+ const p=(x,y,z=0)=>[c*(x-w/2)-s*(y-h/2),.55*(s*(x-w/2)+c*(y-h/2))-z];
+ const pts=arr=>arr.map(v=>p(...v).join(',')).join(' ');
+ const col=n=>'#'+n.toString(16).padStart(6,'0');
+ const box=(x,y,W,D,Z,color,base=0,key='')=>{
+  const x2=x+W,y2=y+D,z=base+Z,light=col(color);
+  const sides=[[[x,y,base],[x2,y,base],[x2,y,z],[x,y,z]],[[x2,y,base],[x2,y2,base],[x2,y2,z],[x2,y,z]],[[x2,y2,base],[x,y2,base],[x,y2,z],[x2,y2,z]],[[x,y2,base],[x,y,base],[x,y,z],[x,y2,z]]];
+  const visible=[c<0,s<0,c>=0,s>=0];
+  return <g key={key} stroke="#4c4035" strokeWidth=".025" strokeLinejoin="round">{sides.map((v,i)=>visible[i]&&<polygon key={i} points={pts(v)} fill={light} style={{filter:'brightness('+ (i%2?.76:.61)+')'}}/>)}<polygon points={pts([[x,y,z],[x2,y,z],[x2,y2,z],[x,y2,z]])} fill={light}/></g>
+ };
+ const maxZ=Math.max(1,...layout.fixtures.map(heightOf)),corners=[[0,0],[w,0],[w,h],[0,h]].flatMap(([x,y])=>[p(x,y,-.18),p(x,y,maxZ)]),xs=corners.map(v=>v[0]),ys=corners.map(v=>v[1]);
+ const margin=Math.max(w,h)*.08, xmin=Math.min(...xs)-margin,xmax=Math.max(...xs)+margin,ymin=Math.min(...ys)-margin,ymax=Math.max(...ys)+margin,vw=(xmax-xmin)/zoom,vh=(ymax-ymin)/zoom;
+ const fixtures=layout.fixtures.filter(f=>f.w>0&&f.h>0).slice().sort((f,g)=>p(f.x+f.w/2,f.y+f.h/2)[1]-p(g.x+g.w/2,g.y+g.h/2)[1]);
+ return <svg role="img" aria-label="Measured isometric supermarket model" className="three-canvas" viewBox={[(xmin+xmax-vw)/2,(ymin+ymax-vh)/2,vw,vh].join(' ')} style={{display:'block',background:'#e3e9e8'}}>
+  {box(0,0,w,h,.16,0xb8b2a5,-.16,'floor')}<polygon points={pts([[0,0],[w,0],[w,h],[0,h]])} fill="#e8e1d3"/>
+  <g stroke="#b6afa0" strokeWidth=".025" opacity=".7">{Array.from({length:Math.floor(w)},(_,i)=><polyline key={'x'+i} points={pts([[i,0],[i,h]])}/>)}{Array.from({length:Math.floor(h)},(_,i)=><polyline key={'y'+i} points={pts([[0,i],[w,i]])}/>)}</g>
+  {path.length>0&&<polyline fill="none" stroke="#16885f" strokeWidth=".13" strokeLinejoin="round" strokeLinecap="round" points={pts(path.map(q=>[q.x+(coordinates==='meters'?0:.5),q.y+(coordinates==='meters'?0:.5),.035]))}/>}
+  {fixtures.map(f=>{const Z=heightOf(f),active=selected.includes(f.id),color=active?0x37a977:palette[f.type]||0x888888,items=[];
+   if(f.type==='shelf'){const along=f.w>=f.h,rows=Math.min(6,Math.max(1,f.rows||3)),cols=Math.min(10,Math.max(1,f.cols||4)),depth=along?f.h:f.w,length=along?f.w:f.h,tier=Z/rows,cell=length/cols,th=Math.min(.07,tier*.13,depth*.12);
+    const segment=(l,d,L,D,H,B,C,K)=>along?box(f.x+l,f.y+d,L,D,H,C,B,K):box(f.x+d,f.y+l,D,L,H,C,B,K);
+    for(let r=0;r<rows;r++){items.push(segment(0,0,length,depth,th,r*tier,color,'b'+r));for(let j=0;j<cols;j++)for(let k=0;k<2;k++)items.push(segment((j+.15)*cell,(k*.5+.08)*depth,.7*cell,.34*depth,.65*tier,r*tier+th,packaging[(j+r*3+k*2)%packaging.length],r+'-'+j+'-'+k))}
+    items.push(segment(0,0,length,depth,th,Z-th,color,'top'));items.push(segment(0,0,th,depth,Z,0,color,'left'));items.push(segment(length-th,0,th,depth,Z,0,color,'right'));
+   }else items.push(box(f.x,f.y,f.w,f.h,['aisle','entrance','exit'].includes(f.type)?.035:Z,color,0,f.id));
+   const label=p(f.x+f.w/2,f.y+f.h/2,Z+.12);
+   return <g key={f.id} onClick={()=>onFixture(f)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')onFixture(f)}} tabIndex="0" role="button" aria-label={f.name} style={{cursor:'pointer'}}><title>{f.name+' · '+f.w.toFixed(2)+' × '+f.h.toFixed(2)+' × '+Z.toFixed(2)+' m'}</title>{items}<text x={label[0]} y={label[1]} fontSize={Math.max(.24,Math.max(w,h)*.022)} fill="#263d38" stroke="#f4f1e8" strokeWidth=".035" paintOrder="stroke" textAnchor="middle" fontWeight="700">{f.name}</text></g>
+  })}
+ </svg>
+}
 export default function Store3D({layout,selected=[],path=[],coordinates='',onFixture}){
- const host=useRef(null),engine=useRef(null),[error,setError]=useState(''),[label,setLabel]=useState('');
+ const host=useRef(null),engine=useRef(null),[error,setError]=useState(''),[label,setLabel]=useState(''),[angle,setAngle]=useState(0),[zoom,setZoom]=useState(1);
  useEffect(()=>{
   if(!host.current)return;let renderer,controls,observer,scene,camera;let cleanup=()=>{};
   try{
@@ -45,8 +75,8 @@ export default function Store3D({layout,selected=[],path=[],coordinates='',onFix
    renderer.domElement.addEventListener('pointerdown',onDown);renderer.domElement.addEventListener('pointerup',onUp);
    engine.current={reset:()=>{controls.reset();draw()},zoom:(n)=>{camera.position.sub(controls.target).multiplyScalar(n).add(controls.target);controls.update();draw()}};
    cleanup=()=>{observer?.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);controls.dispose();scene.traverse(o=>{if(o.geometry&&o.geometry!==geometry)o.geometry.dispose();if(o.material&&!materials.has(o.material.color?.getHex()))o.material.dispose?.()});geometry.dispose();materials.forEach(m=>m.dispose());renderer.dispose();renderer.forceContextLoss();if(el.contains(renderer.domElement))el.removeChild(renderer.domElement);engine.current=null};
-  }catch(e){setError('3D rendering is unavailable on this device. Use the measured 2D floor plan instead.');renderer?.dispose()}
+  }catch(e){setError('Using compatible isometric mode');renderer?.dispose()}
   return ()=>cleanup();
  },[layout,JSON.stringify(selected),path,coordinates]);
- return <div className="three-preview"><div className="three-toolbar"><span><Box size={17}/> Interactive 3D model</span><div><button aria-label="Zoom in 3D" onClick={()=>engine.current?.zoom(.8)}><ZoomIn size={18}/></button><button aria-label="Zoom out 3D" onClick={()=>engine.current?.zoom(1.25)}><ZoomOut size={18}/></button><button aria-label="Reset 3D view" onClick={()=>engine.current?.reset()}><RotateCcw size={18}/></button></div></div>{error?<p className="three-error">{error}</p>:<div ref={host} className="three-canvas"/>}<div className="three-caption">{label||'Drag to rotate · scroll or pinch to zoom · click a fixture to inspect'}</div><p className="small muted">Scale model based on entered measurements. Product packaging is illustrative.</p></div>
+ return <div className="three-preview"><div className="three-toolbar"><span><Box size={17}/> Interactive 3D model</span><div>{error&&<button aria-label="Rotate isometric view" onClick={()=>setAngle(a=>(a+1)%4)} title="Rotate 90°"><RotateCcw size={18}/></button>}<button aria-label="Zoom in 3D" onClick={()=>error?setZoom(z=>Math.min(2.5,z*1.25)):engine.current?.zoom(.8)}><ZoomIn size={18}/></button><button aria-label="Zoom out 3D" onClick={()=>error?setZoom(z=>Math.max(.7,z*.8)):engine.current?.zoom(1.25)}><ZoomOut size={18}/></button><button aria-label="Reset 3D view" onClick={()=>error?(setAngle(0),setZoom(1)):engine.current?.reset()}><RotateCcw size={18}/></button></div></div>{error?<Isometric layout={layout} selected={selected} path={path} coordinates={coordinates} angle={angle} zoom={zoom} onFixture={f=>{setLabel(f.name+' · '+f.w.toFixed(2)+' × '+f.h.toFixed(2)+' × '+heightOf(f).toFixed(2)+' m');onFixture?.(f)}}/>:<div ref={host} className="three-canvas"/>}<div className="three-caption">{label||(error?'Compatible isometric view · rotate 90° · zoom · select a fixture':'Drag to rotate · scroll or pinch to zoom · click a fixture to inspect')}</div><p className="small muted">Scale model based on entered measurements. Product packaging is illustrative.</p></div>
 }
