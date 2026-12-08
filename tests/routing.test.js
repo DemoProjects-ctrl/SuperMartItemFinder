@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import{route,distance}from'../server/routing.js';import{fixtures}from'../server/seed.js';
+const layout={width:20,height:14,fixtures};
+test('routes from entrance to shelf edge without crossing fixtures',()=>{const r=route(layout,{x:9,y:13},['s2']);assert.deepEqual(r.order,['s2']);assert.equal(r.unreachable.length,0);assert.ok(r.steps>0);for(const p of r.points)assert.ok(!fixtures.some(f=>['shelf','wall','checkout'].includes(f.type)&&p.x>=f.x&&p.x<f.x+f.w&&p.y>=f.y&&p.y<f.y+f.h));for(let i=1;i<r.points.length;i++)assert.equal(Math.abs(r.points[i].x-r.points[i-1].x)+Math.abs(r.points[i].y-r.points[i-1].y),1)});
+test('deduplicates shelf visits and finds a multi-stop route',()=>{const r=route(layout,{x:9,y:13},['s1','s4','s1','s6']);assert.equal(r.order.length,3);assert.equal(r.unreachable.length,0)});
+test('reports blocked starting points and missing shelves',()=>{const r=route(layout,{x:2,y:2},['s2','missing']);assert.deepEqual(r.unreachable,['s2','missing'])});
+test('haversine distance handles null and equal positions',()=>{assert.equal(distance(null,{lat:0,lng:0}),null);assert.equal(distance({lat:1,lng:2},{lat:1,lng:2}),0);assert.ok(Math.abs(distance({lat:0,lng:0},{lat:0,lng:1})-111.19)<.1)});
