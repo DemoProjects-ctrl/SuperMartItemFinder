@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {Box,RotateCcw,ZoomIn,ZoomOut} from 'lucide-react';
-const palette={shelf:0x9d805d,wall:0xe2ded5,aisle:0xc7d7ce,entrance:0x5eaf90,exit:0xdfab65,checkout:0x9c7955,stairs:0x928da0,lift:0x8297aa};
+const palette={shelf:0x9d805d,wall:0xe2ded5,aisle:0xc7d7ce,entrance:0x6c9fdd,exit:0xdfab65,checkout:0x9c7955,stairs:0x928da0,lift:0x8297aa};
 const packaging=[0x83aa58,0xcd674b,0xdfb344,0x568b98,0xc1d3ad,0xbc9165,0xf3e5ce,0x3f7858,0xa34e55];
 const heightOf=f=>f.z??(f.type==='shelf'?1.8:f.type==='wall'?2.8:f.type==='checkout'?1.05:f.type==='lift'?2.6:f.type==='stairs'?1.5:.05);
 // SVG projection preserves the measured model even when WebGL is unavailable.
@@ -23,8 +23,8 @@ function Isometric({layout,selected,path,coordinates,onFixture, angle,zoom}){
  return <svg role="img" aria-label="Measured isometric supermarket model" className="three-canvas" viewBox={[(xmin+xmax-vw)/2,(ymin+ymax-vh)/2,vw,vh].join(' ')} style={{display:'block',background:'#e3e9e8'}}>
   {box(0,0,w,h,.16,0xb8b2a5,-.16,'floor')}<polygon points={pts([[0,0],[w,0],[w,h],[0,h]])} fill="#e8e1d3"/>
   <g stroke="#b6afa0" strokeWidth=".025" opacity=".7">{Array.from({length:Math.floor(w)},(_,i)=><polyline key={'x'+i} points={pts([[i,0],[i,h]])}/>)}{Array.from({length:Math.floor(h)},(_,i)=><polyline key={'y'+i} points={pts([[0,i],[w,i]])}/>)}</g>
-  {path.length>0&&<polyline fill="none" stroke="#16885f" strokeWidth=".13" strokeLinejoin="round" strokeLinecap="round" points={pts(path.map(q=>[q.x+(coordinates==='meters'?0:.5),q.y+(coordinates==='meters'?0:.5),.035]))}/>}
-  {fixtures.map(f=>{const Z=heightOf(f),active=selected.includes(f.id),color=active?0x37a977:palette[f.type]||0x888888,items=[];
+  {path.length>0&&<polyline fill="none" stroke="#2866c4" strokeWidth=".13" strokeLinejoin="round" strokeLinecap="round" points={pts(path.map(q=>[q.x+(coordinates==='meters'?0:.5),q.y+(coordinates==='meters'?0:.5),.035]))}/>}
+  {fixtures.map(f=>{const Z=heightOf(f),active=selected.includes(f.id),color=active?0x5896e8:palette[f.type]||0x888888,items=[];
    if(f.type==='shelf'){const along=f.w>=f.h,rows=Math.min(6,Math.max(1,f.rows||3)),cols=Math.min(10,Math.max(1,f.cols||4)),depth=along?f.h:f.w,length=along?f.w:f.h,tier=Z/rows,cell=length/cols,th=Math.min(.07,tier*.13,depth*.12);
     const segment=(l,d,L,D,H,B,C,K)=>along?box(f.x+l,f.y+d,L,D,H,C,B,K):box(f.x+d,f.y+l,D,L,H,C,B,K);
     for(let r=0;r<rows;r++){items.push(segment(0,0,length,depth,th,r*tier,color,'b'+r));for(let j=0;j<cols;j++)for(let k=0;k<2;k++)items.push(segment((j+.15)*cell,(k*.5+.08)*depth,.7*cell,.34*depth,.65*tier,r*tier+th,packaging[(j+r*3+k*2)%packaging.length],r+'-'+j+'-'+k))}
@@ -53,7 +53,7 @@ export default function Store3D({layout,selected=[],path=[],coordinates='',onFix
    // Actual one-metre floor tile grid, with a low cutaway perimeter.
    const gridPoints=[new THREE.Vector3(-w/2,.01,-h/2),new THREE.Vector3(w/2,.01,-h/2),new THREE.Vector3(w/2,.01,-h/2),new THREE.Vector3(w/2,.01,h/2),new THREE.Vector3(w/2,.01,h/2),new THREE.Vector3(-w/2,.01,h/2),new THREE.Vector3(-w/2,.01,h/2),new THREE.Vector3(-w/2,.01,-h/2)];for(let x=1;x<w;x++)gridPoints.push(new THREE.Vector3(x-w/2,.006,-h/2),new THREE.Vector3(x-w/2,.006,h/2));for(let z=1;z<h;z++)gridPoints.push(new THREE.Vector3(-w/2,.006,z-h/2),new THREE.Vector3(w/2,.006,z-h/2));scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(gridPoints),new THREE.LineBasicMaterial({color:0xb7b3a8,transparent:true,opacity:.6})));
    const groups=[];
-   for(const f of layout.fixtures){if(f.w<=0||f.h<=0)continue;const g=new THREE.Group();g.position.set(f.x+f.w/2-w/2,0,f.y+f.h/2-h/2);g.userData.fixture=f;scene.add(g);groups.push(g);const W=f.w,D=f.h,Z=heightOf(f),active=selected.includes(f.id),color=active?0x37a977:palette[f.type]||0x888888;
+   for(const f of layout.fixtures){if(f.w<=0||f.h<=0)continue;const g=new THREE.Group();g.position.set(f.x+f.w/2-w/2,0,f.y+f.h/2-h/2);g.userData.fixture=f;scene.add(g);groups.push(g);const W=f.w,D=f.h,Z=heightOf(f),active=selected.includes(f.id),color=active?0x5896e8:palette[f.type]||0x888888;
     if(f.type==='shelf'){
      // Orient shelf fronts along the longer measured edge; represented goods are illustrative.
      const turn=W<D;const length=turn?D:W,depth=turn?W:D;const rack=new THREE.Group();if(turn)rack.rotation.y=Math.PI/2;g.add(rack);
@@ -67,9 +67,9 @@ export default function Store3D({layout,selected=[],path=[],coordinates='',onFix
     else if(f.type==='checkout'){box(g,W,Z*.85,D,0,Z*.425,0,color);box(g,W,.075,D,0,Z*.85+.04,0,0xe0d6bb);box(g,Math.min(W*.22,.48),.3,Math.min(D*.32,.4),W*.25,Z+.1,0,0x304744)}
     else if(f.type==='stairs'){for(let k=0;k<8;k++)box(g,W,Z*(k+1)/8,D/8,0,Z*(k+1)/16,-D/2+(k+.5)*D/8,color)}
     else box(g,W,Z,D,0,Z/2,0,color);
-    if(active){const outline=new THREE.BoxHelper(g,0x137c59);scene.add(outline)}
+    if(active){const outline=new THREE.BoxHelper(g,0x1d53a2);scene.add(outline)}
    }
-   if(path.length){const coords=path.map(p=>new THREE.Vector3(p.x+(coordinates==='meters'?0:.5)-w/2,.07,p.y+(coordinates==='meters'?0:.5)-h/2));for(let i=1;i<coords.length;i++){const a=coords[i-1],b=coords[i],len=a.distanceTo(b);if(len>.002){const m=box(scene,.12,.025,len,(a.x+b.x)/2,.075,(a.z+b.z)/2,0x16885f);m.rotation.y=Math.atan2(b.x-a.x,b.z-a.z)}}const last=coords.at(-1);const marker=new THREE.Mesh(new THREE.CylinderGeometry(.19,.19,.04,20),material(0x16a36f));marker.position.copy(last);scene.add(marker)}
+   if(path.length){const coords=path.map(p=>new THREE.Vector3(p.x+(coordinates==='meters'?0:.5)-w/2,.07,p.y+(coordinates==='meters'?0:.5)-h/2));for(let i=1;i<coords.length;i++){const a=coords[i-1],b=coords[i],len=a.distanceTo(b);if(len>.002){const m=box(scene,.12,.025,len,(a.x+b.x)/2,.075,(a.z+b.z)/2,0x2866c4);m.rotation.y=Math.atan2(b.x-a.x,b.z-a.z)}}const last=coords.at(-1);const marker=new THREE.Mesh(new THREE.CylinderGeometry(.19,.19,.04,20),material(0x3178d8));marker.position.copy(last);scene.add(marker)}
    const draw=()=>renderer.render(scene,camera);controls.addEventListener('change',draw);const resize=()=>{const width=el.clientWidth,height=el.clientHeight;if(!width||!height)return;renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();draw()};observer=new ResizeObserver(resize);observer.observe(el);resize();
    const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down;const onDown=e=>{down=[e.clientX,e.clientY]};const onUp=e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(groups,true)[0];if(hit){let g=hit.object;while(g&&!g.userData.fixture)g=g.parent;const f=g?.userData.fixture;if(f){setLabel(f.name+' · '+f.w.toFixed(2)+' × '+f.h.toFixed(2)+' × '+heightOf(f).toFixed(2)+' m');onFixture?.(f)}}};
    renderer.domElement.addEventListener('pointerdown',onDown);renderer.domElement.addEventListener('pointerup',onUp);
