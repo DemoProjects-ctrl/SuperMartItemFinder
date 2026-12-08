@@ -3,12 +3,18 @@
 Store-first supermarket product finder. React + Vite, Express, PostgreSQL, neumorphic light/dark theme, responsive installable PWA.
 
 ## Workflows
-- Customers select a supermarket, search its catalog, and search nearby alternatives **only if** the chosen product is unavailable. Location may be filtered by GPS (25 km) or manual city/locality. Demo stores are fictional and situated in Anantapur, India.
-- Store owners register branches with business details and a PDF, then wait for an administrator to approve. Owners may assign existing accounts as managers or inventory staff. Managers edit floor plans and inventory; inventory staff edit inventory.
-- Floor plans use a drag-and-drop/manual grid, shelf rows and columns, fixture labels, configurable hierarchy labels, walls, stairs, lifts, entrances and checkout. Navigation is grid-based A* with nearest reachable shelf ordering for multi-item lists. This release is a **single-floor** map per branch; stairs/lifts are visual markers, not cross-floor routing.
+- Customers select a supermarket, search its catalog, and search nearby alternatives **only if** the chosen product is unavailable. Location may be filtered by GPS (25 km) or manual city/locality. Demo stores are fictional and situated in Anantapur, India; their physical dimensions are illustrative, not surveyed.
+- Supermarket accounts are invitation-only. Administrators create a private one-time 48-hour activation link for a collaborating owner. After activation, owners register branches with business details and a PDF, survey and design their measured floor plan, and wait for administrator approval. Owners may assign existing customer accounts as managers or inventory staff. Only owners edit floor plans. Staff manage inventory and stock history; managers can view staff. Revoked partners lose access and their branches disappear from customer search.
+- Measured floor plans use metres and centimetre precision for floor width/depth, ceiling height and fixture width/depth/height/position. Owners place shelves, aisles, walls, stairs, lifts, entrances and checkout by dragging or entering coordinates. A Three.js interactive 3D preview renders the same geometry, with illustrative shelf packaging. Customers can switch between 3D and 2D navigation. Routing rasterizes measured geometry into a conservative grid and visits the nearest reachable shelf. Older unmeasured plans retain legacy A* routing. This release is a **single-floor** map per branch; stairs/lifts are visual markers, not cross-floor routing.
 - Product images can be uploaded or linked, stock is allocated across compartments, and each adjustment is recorded. Excel/CSV import supports one location per imported row; edit products to add further locations.
 - Compare shopping baskets by available items, subtotal and distance (when GPS and store coordinates exist). Different currencies aren't converted. No purchases or payments.
 - Customer sign-in, email verification and reset token flows. Verification/reset delivery requires an SMTP account (not included).
+
+## Login routes
+- Customer: `/customer/login` (public account registration).
+- Supermarket partner: `/partner/login` (approved collaborators and assigned staff).
+- Admin: `/admin/login` (platform administrator).
+- Owner activation: private one-time link provided by administrator. Portal sessions and server permissions are separate. Older owner accounts need activation or explicit admin authorization.
 
 ## Local setup
 1. Install Node.js 22+ and PostgreSQL.
@@ -19,7 +25,7 @@ Store-first supermarket product finder. React + Vite, Express, PostgreSQL, neumo
    - `JWT_SECRET` — optional; cryptographically random DB-persisted secret generated when absent.
    - Optional email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `PUBLIC_URL`.
 4. Run `npm run build && npm start`. The app creates its tables and demo catalog on startup. For development, run `npm run server` and `npm run dev` in separate terminals.
-5. `npm test` runs route/distance unit tests.
+5. `npm test` runs route/distance and measured-layout validation tests.
 
 ## Railway
 Provision PostgreSQL, connect this repository to an app service, and set `DATABASE_URL` to the PostgreSQL service reference. Set administrator credentials in Railway variables, never in source. The start command and healthcheck are defined in railway.json. The live service listens on Railway's PORT variable.
