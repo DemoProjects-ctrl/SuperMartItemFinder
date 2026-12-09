@@ -4,6 +4,7 @@ const round=n=>Math.round(n*100)/100;
 export function generateLayout(o){
  const {width,height,ceilingHeight,aisles,racks,rows,cols,aisleWidth,rackDepth}=o;
  if(![width,height,ceilingHeight,aisleWidth,rackDepth].every(Number.isFinite)||width<1||width>100||height<1||height>100||ceilingHeight<2||ceilingHeight>15||aisleWidth<.9||rackDepth<.25||![aisles,racks,rows,cols].every(Number.isInteger)||aisles<1||aisles>30||racks<1||racks>30||rows<1||rows>30||cols<1||cols>30||aisles*racks+aisles+2>200)throw Error('Check dimensions, shelf counts and clearances (maximum 200 fixtures).');
+ if(o.arrangement==='perimeter')return generatePerimeter(o);
  const horizontal=o.orientation==='horizontal', W=horizontal?height:width,H=horizontal?width:height;
  const cross=Math.max(1.2,aisleWidth),front=Math.max(2.4,cross+1),required=aisles*rackDepth+(aisles+1)*aisleWidth;
  const length=round((H-front-cross-(racks-1)*.15)/racks);
@@ -20,8 +21,11 @@ export function generateLayout(o){
  add('entry','entrance','Entrance',entryX,H-.5,1.2,.5,.05);
  const checkoutX=entryX<W/2?W-1.6:.1;
  if(W>=3.5)add('checkout','checkout','Checkout',checkoutX,H-front+.15,1.5,.7,.9);
- return validateLayout({unit:'m',width:round(width),height:round(height),ceilingHeight:round(ceilingHeight),levels:['Aisle','Rack','Shelf level','Slot'],fixtures});
+ const l={unit:'m',width:round(width),height:round(height),ceilingHeight:round(ceilingHeight),levels:['Section','Aisle','Rack','Shelf level','Slot'],fixtures};
+ if(o.arrangement==='mixed'){const side=round(Math.min(rackDepth,(gap-aisleWidth)/2));if(side<.25)throw Error('Mixed layout needs additional perimeter space. Reduce rack banks or widen the store.');for(let i=0;i<2;i++)add('perimeter-'+i,'shelf','Perimeter '+(i+1),i?W-side:0,cross,side,Math.min(3,H-cross-front),Math.min(1.8,ceilingHeight),{rows,cols,zone:'Perimeter',custom:{},accessSide:horizontal?(i?'top':'bottom'):(i?'left':'right')});}
+ return validateLayout(l);
 }
+function generatePerimeter(o){const {width,height,ceilingHeight,aisleWidth,rackDepth,racks,rows,cols}=o,front=Math.max(2,aisleWidth+1),length=round((height-front-aisleWidth-(racks-1)*.15)/racks);if(width<2*rackDepth+aisleWidth||length<.5)throw Error('Perimeter shelves do not fit with the requested walking clearance');const fixtures=[];for(let i=0;i<2;i++)for(let j=0;j<racks;j++)fixtures.push({id:'perim-'+i+'-'+j,type:'shelf',name:'Perimeter '+(i?'right':'left')+' '+(j+1),x:round(i?width-rackDepth:0),y:round(aisleWidth+j*(length+.15)),w:round(rackDepth),h:length,z:Math.min(1.8,ceilingHeight),rows,cols,zone:'Perimeter',custom:{},accessSide:i?'left':'right'});fixtures.push({id:'entry',name:'Entrance',type:'entrance',x:round(o.entrance==='left'?.15:o.entrance==='right'?width-1.35:(width-1.2)/2),y:round(height-.5),w:1.2,h:.5,z:.05});return validateLayout({unit:'m',width:round(width),height:round(height),ceilingHeight:round(ceilingHeight),levels:['Section','Aisle','Rack','Shelf level','Slot'],fixtures})}
 export function assessLayout(layout){
  validateLayout(layout);
  const entry=layout.fixtures.find(f=>f.type==='entrance'),shelves=layout.fixtures.filter(f=>f.type==='shelf');

@@ -14,6 +14,7 @@ export function publicRoute(path,search='',hasSession=false){
  if(normalized==='/shop'&&!hasSession)return {redirect:'/login'+checkpoint};
  if(normalized==='/')return {view:'landing'};
  if(normalized==='/login'||normalized==='/register')return {view:'account'};
+ if(['/help','/privacy','/terms'].includes(normalized))return {view:normalized.slice(1)};
  if(normalized==='/shop')return {view:'shop'};
  return {view:'not-found'};
 }

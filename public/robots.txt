@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /shop
+Disallow: /partner
+Disallow: /admin
+Disallow: /api/
+Disallow: /login
+Disallow: /register
+Sitemap: https://martitemfinder-production.up.railway.app/sitemap.xml

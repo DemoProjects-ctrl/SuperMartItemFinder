@@ -1,5 +1,5 @@
 // Dimensions are in metres; x/y are distances from the top-left of the floor.
-export const fixtureTypes=['shelf','aisle','wall','entrance','exit','checkout','stairs','lift'];
+export const fixtureTypes=['shelf','aisle','wall','entrance','exit','checkout','stairs','lift','pillar','refrigerator','display','restricted','door'];
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v*100-Math.round(v*100))<1e-6;
 export function validateLayout(l){
  if(!l||!finite(l.width,1,100)||!finite(l.height,1,100)||!Array.isArray(l.fixtures)||l.fixtures.length>200||!Array.isArray(l.levels)||l.levels.length>12||l.levels.some(k=>typeof k!=='string'||k.length>60))throw new Error('Enter valid floor dimensions (1–100 m) and hierarchy labels');
@@ -8,6 +8,8 @@ export function validateLayout(l){
  for(const f of l.fixtures){
   if(!f||!fixtureTypes.includes(f.type)||typeof f.id!=='string'||!f.id||ids.has(f.id)||typeof f.name!=='string'||!f.name.trim()||f.name.length>100||!finite(f.x,0,l.width)||!finite(f.y,0,l.height)||!finite(f.w,.05,l.width)||!finite(f.h,.05,l.height)||!finite(f.z,.05,l.ceilingHeight)||f.x+f.w>l.width+1e-6||f.y+f.h>l.height+1e-6)throw new Error('Check fixture names, height and measured positions; fixtures must fit within the floor');
   if(f.type==='shelf'&&(!Number.isInteger(f.rows)||!Number.isInteger(f.cols)||f.rows<1||f.rows>30||f.cols<1||f.cols>30))throw new Error('Each shelf needs 1–30 rows and columns');
+  if(f.accessSide!==undefined&&!['any','left','right','top','bottom'].includes(f.accessSide))throw Error('Invalid access side');
+  if(f.connection!==undefined&&(typeof f.connection!=='string'||f.connection.length>60))throw Error('Invalid floor connection');
   if(f.custom!==undefined&&(!f.custom||typeof f.custom!=='object'||Array.isArray(f.custom)||Object.values(f.custom).some(v=>typeof v!=='string'||v.length>100)))throw new Error('Location hierarchy values must be text');
   ids.add(f.id);
  }
@@ -18,11 +20,11 @@ export function measuredRoute(layout,start,targets){
  const step=Math.max(.25,Math.ceil(Math.max(layout.width,layout.height)/180*100)/100), W=Math.ceil(layout.width/step), H=Math.ceil(layout.height/step), size=W*H;
  const fixtures=layout.fixtures||[],blocked=new Uint8Array(size);
  const at=(x,y)=>y*W+x,grid=(x,y)=>({x:Math.min(W-1,Math.max(0,Math.floor(x/step))),y:Math.min(H-1,Math.max(0,Math.floor(y/step)))}),point=i=>({x:Math.min(layout.width,((i%W)+.5)*step),y:Math.min(layout.height,(Math.floor(i/W)+.5)*step)});
- const blockTypes=['shelf','wall','checkout','stairs','lift'];
+ const blockTypes=['shelf','wall','checkout','stairs','lift','pillar','refrigerator','display','restricted'];
  for(const f of fixtures.filter(f=>blockTypes.includes(f.type)))for(let x=Math.max(0,Math.floor(f.x/step));x<Math.min(W,Math.ceil((f.x+f.w)/step-1e-8));x++)for(let y=Math.max(0,Math.floor(f.y/step));y<Math.min(H,Math.ceil((f.y+f.h)/step-1e-8));y++)blocked[at(x,y)]=1;
  const entry=fixtures.find(f=>f.type==='entrance');const p=start||{x:entry?entry.x+entry.w/2:0,y:entry?entry.y+entry.h/2:0};const a=grid(p.x,p.y);let cur=at(a.x,a.y),remaining=[...new Set(targets)],points=[point(cur)],order=[];
  const adj=i=>{const x=i%W,y=Math.floor(i/W),out=[];if(x>0)out.push(i-1);if(x<W-1)out.push(i+1);if(y>0)out.push(i-W);if(y<H-1)out.push(i+W);return out};
- const access=new Map();for(const id of remaining){const f=fixtures.find(f=>f.id===id&&f.type==='shelf');if(!f)continue;const cells=new Set();const x0=Math.floor(f.x/step),y0=Math.floor(f.y/step),x1=Math.ceil((f.x+f.w)/step-1e-8)-1,y1=Math.ceil((f.y+f.h)/step-1e-8)-1;for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)if(x===x0||x===x1||y===y0||y===y1)for(const i of adj(at(x,y)))if(!blocked[i])cells.add(i);access.set(id,cells)}
+ const access=new Map();for(const id of remaining){const f=fixtures.find(f=>f.id===id&&['shelf','stairs','lift'].includes(f.type));if(!f)continue;const cells=new Set();const x0=Math.floor(f.x/step),y0=Math.floor(f.y/step),x1=Math.ceil((f.x+f.w)/step-1e-8)-1,y1=Math.ceil((f.y+f.h)/step-1e-8)-1;for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)if(x===x0||x===x1||y===y0||y===y1)for(const i of adj(at(x,y)))if(!blocked[i]&&(!f.accessSide||f.accessSide==='any'||(f.accessSide==='left'&&i%W<x0)||(f.accessSide==='right'&&i%W>x1)||(f.accessSide==='top'&&Math.floor(i/W)<y0)||(f.accessSide==='bottom'&&Math.floor(i/W)>y1)))cells.add(i);access.set(id,cells)}
  if(p.x<0||p.y<0||p.x>layout.width||p.y>layout.height||blocked[cur])return {coordinates:'meters',points:[],order,unreachable:remaining,steps:0,distanceMeters:0};
  while(remaining.length){const goal=new Map();for(const id of remaining)for(const cell of access.get(id)||[])if(!goal.has(cell))goal.set(cell,id);
   if(!goal.size)break;
