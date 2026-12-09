@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateLayout} from '../server/layout-generator.js';
+import {planPages,rackDirectory,fixtureRows,pdfFromJpegs,filename} from '../src/plan-export.js';
+const l=generateLayout({width:20,height:15,ceilingHeight:3,aisles:3,racks:2,rows:3,cols:4,aisleWidth:1.2,rackDepth:.9,orientation:'vertical',entrance:'center',arrangement:'grid'});
+test('plan export has measured map, exact fixture directory and escaped labels',()=>{const pages=planPages(l,'A & B <Mart>','Ground floor','Generated preview');assert.ok(pages.length>1);assert.match(pages[0],/A &amp; B &lt;Mart&gt;/);assert.match(pages[0],/20 × 15 m/);assert.match(pages[0],/Generated preview/);for(const f of l.fixtures.filter(f=>f.type==='shelf'))assert.ok(pages.slice(1).some(p=>p.includes(f.name)));assert.equal(rackDirectory(l).length,6);assert.equal(rackDirectory(l)[0].rackId,l.fixtures.find(f=>f.type==='shelf').id);assert.equal(rackDirectory(l)[0].slots,4);assert.equal(fixtureRows(l).length,l.fixtures.length);assert.equal(filename('A & B / Mart'),'A-B-Mart')});
+test('plan export rejects invalid geometry and PDF indexes its pages',async()=>{assert.throws(()=>planPages({...l,width:0}));const pdf=pdfFromJpegs([Uint8Array.from([255,216,255,217]),Uint8Array.from([255,216,255,217])]);const str=await pdf.text();assert.match(str,/\/Count 2/);assert.match(str,/startxref\n\d+\n%%EOF/);assert.equal(pdf.type,'application/pdf')});
