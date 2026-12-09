@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {publicRoute,checkpointQuery} from '../src/public-routes.js';
+test('homepage is informational regardless of session',()=>{for(const session of [false,true])assert.deepEqual(publicRoute('/','',session),{view:'landing'})});
+test('sign-in is required before shopping; neutral account routes work',()=>{assert.deepEqual(publicRoute('/shop'),{redirect:'/login'});assert.deepEqual(publicRoute('/shop','',true),{view:'shop'});assert.deepEqual(publicRoute('/login'),{view:'account'});assert.deepEqual(publicRoute('/register'),{view:'account'})});
+test('legacy bookmarks use neutral routes and checkpoint links survive login',()=>{assert.deepEqual(publicRoute('/customer/login'),{redirect:'/login'});assert.deepEqual(publicRoute('/customer/register'),{redirect:'/register'});assert.deepEqual(publicRoute('/customer'),{redirect:'/shop'});assert.deepEqual(publicRoute('/','?store=s&checkpoint=c'),{redirect:'/login?store=s&checkpoint=c'});assert.deepEqual(publicRoute('/','?store=s&checkpoint=c',true),{redirect:'/shop?store=s&checkpoint=c'});assert.equal(checkpointQuery('?store=s&checkpoint=c&next=https://example.com'),'?store=s&checkpoint=c');assert.equal(checkpointQuery('?next=https://example.com'),'')});
+test('legacy password-reset and verification links remain supported',()=>{assert.deepEqual(publicRoute('/','?reset=example'),{redirect:'/login?reset=example'});assert.deepEqual(publicRoute('/','?verify=example'),{redirect:'/login?verify=example'})});
