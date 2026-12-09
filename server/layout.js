@@ -25,8 +25,16 @@ export function measuredRoute(layout,start,targets){
  const access=new Map();for(const id of remaining){const f=fixtures.find(f=>f.id===id&&f.type==='shelf');if(!f)continue;const cells=new Set();const x0=Math.floor(f.x/step),y0=Math.floor(f.y/step),x1=Math.ceil((f.x+f.w)/step-1e-8)-1,y1=Math.ceil((f.y+f.h)/step-1e-8)-1;for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)if(x===x0||x===x1||y===y0||y===y1)for(const i of adj(at(x,y)))if(!blocked[i])cells.add(i);access.set(id,cells)}
  if(p.x<0||p.y<0||p.x>layout.width||p.y>layout.height||blocked[cur])return {coordinates:'meters',points:[],order,unreachable:remaining,steps:0,distanceMeters:0};
  while(remaining.length){const goal=new Map();for(const id of remaining)for(const cell of access.get(id)||[])if(!goal.has(cell))goal.set(cell,id);
-  const queue=[cur],prev=new Int32Array(size).fill(-2);prev[cur]=-1;let hit=-1;
-  for(let q=0;q<queue.length;q++){const i=queue[q];if(goal.has(i)){hit=i;break}for(const n of adj(i))if(!blocked[n]&&prev[n]===-2){prev[n]=i;queue.push(n)}}
+  if(!goal.size)break;
+  // A* to the nearest reachable rack access point. The goal bounding-box
+  // heuristic is admissible, including when there are several candidate racks.
+  let minX=W,minY=H,maxX=0,maxY=0;for(const i of goal.keys()){const x=i%W,y=Math.floor(i/W);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y)}
+  const heuristic=i=>{const x=i%W,y=Math.floor(i/W);return Math.max(0,minX-x,x-maxX)+Math.max(0,minY-y,y-maxY)};
+  const prev=new Int32Array(size).fill(-2),g=new Int32Array(size).fill(2147483647),heap=[];
+  const push=(i,cost)=>{const item={i,cost,f:cost+heuristic(i)};let k=heap.length;heap.push(item);while(k){const p=(k-1)>>1;if(heap[p].f<=item.f)break;heap[k]=heap[p];k=p;heap[k]=item}};
+  const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){let k=0;heap[0]=last;while(k*2+1<heap.length){let c=k*2+1;if(c+1<heap.length&&heap[c+1].f<heap[c].f)c++;if(heap[k].f<=heap[c].f)break;[heap[k],heap[c]]=[heap[c],heap[k]];k=c}}return top};
+  prev[cur]=-1;g[cur]=0;push(cur,0);let hit=-1;
+  while(heap.length){const {i,cost}=pop();if(cost!==g[i])continue;if(goal.has(i)){hit=i;break}for(const n of adj(i))if(!blocked[n]&&cost+1<g[n]){g[n]=cost+1;prev[n]=i;push(n,cost+1)}}
   if(hit<0)break;const id=goal.get(hit),segment=[];for(let i=hit;i!==cur;i=prev[i])segment.push(point(i));points.push(...segment.reverse());cur=hit;order.push(id);remaining=remaining.filter(x=>x!==id);
  }
  return {coordinates:'meters',points,order,unreachable:remaining,steps:points.length-1,distanceMeters:Math.round(points.slice(1).reduce((d,p,i)=>d+Math.hypot(p.x-points[i].x,p.y-points[i].y),0)*100)/100};
