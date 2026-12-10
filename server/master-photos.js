@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {normalize,packageKey} from './catalog.js';
 
 export const masterPhotoSchema=`
@@ -92,30 +93,37 @@ export async function cacheAutoAsset(url,request=fetch){
 }
 // Verified, openly licensed starter photographs (no API lookup needed). Only exact unbranded names match.
 const starterPhotos=[
- [['Rice','White rice','Raw rice'],'Rice_grains.jpg','https://upload.wikimedia.org/wikipedia/commons/d/da/Rice_grains.jpg','Vadakkan','by-sa/3.0'],
- [['Basmati rice'],'Basmati_Rice_India,_raw.jpg','https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f8/Basmati_Rice_India,_raw.jpg/330px-Basmati_Rice_India,_raw.jpg','cookbookman17','by/2.0'],
- [['Wheat flour','Atta'],'Wheat_flour.jpg','https://thumb.wikimedia.org/wikipedia/commons/thumb/d/df/Wheat_flour.jpg/330px-Wheat_flour.jpg','Oliwier Brzezinski','by-sa/4.0'],
- [['Table salt','Salt'],'Table_Salt.jpg','https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/Table_Salt.jpg/500px-Table_Salt.jpg','Lopatalopez','by-sa/4.0'],
- [['Potato','Potatoes'],'Fresh_potatoes.jpg','https://upload.wikimedia.org/wikipedia/commons/2/29/Fresh_potatoes.jpg',"Zainab musa shu'aibu",'by-sa/4.0'],
- [['Egg','Eggs','Chicken eggs'],'Chicken_Eggs.jpg','https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Chicken_Eggs.jpg/500px-Chicken_Eggs.jpg','Rare Grace','by-sa/4.0'],
- [['Milk'],'Glass_of_milk.jpg','https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Glass_of_milk.jpg/330px-Glass_of_milk.jpg','Santeri Viinamäki','by-sa/4.0'],
- [['Tomato','Tomatoes'],'Tomato_vegetable.jpg','https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/Tomato_vegetable.jpg/330px-Tomato_vegetable.jpg','Tshrinivasan','by-sa/3.0'],
- [['Apple','Red apple'],'Picture_of_Red_Apple.jpg','https://thumb.wikimedia.org/wikipedia/commons/thumb/8/88/Picture_of_Red_Apple.jpg/500px-Picture_of_Red_Apple.jpg','Nubelbariloe','by/4.0'],
- [['Red onion','Red onions','Onion','Onions'],'Red_Onions.jpg','https://thumb.wikimedia.org/wikipedia/commons/thumb/d/dd/Red_Onions.jpg/500px-Red_Onions.jpg','Gaurav Dhwaj Khadka','by-sa/4.0']
+ [['Rice','White rice','Raw rice'],'Rice_grains.jpg','rice.jpg','Vadakkan','by-sa/3.0'],
+ [['Basmati rice'],'Basmati_Rice_India,_raw.jpg','basmati.jpg','cookbookman17','by/2.0'],
+ [['Wheat flour','Atta'],'Wheat_flour.jpg','wheat-flour.jpg','Oliwier Brzezinski','by-sa/4.0'],
+ [['Table salt','Salt'],'Table_Salt.jpg','salt.jpg','Lopatalopez','by-sa/4.0'],
+ [['Potato','Potatoes'],'Fresh_potatoes.jpg','potato.jpg',"Zainab musa shu'aibu",'by-sa/4.0'],
+ [['Egg','Eggs','Chicken eggs'],'Chicken_Eggs.jpg','eggs.jpg','Rare Grace','by-sa/4.0'],
+ [['Milk'],'Glass_of_milk.jpg','milk.jpg','Santeri Viinamäki','by-sa/4.0'],
+ [['Tomato','Tomatoes'],'Tomato_vegetable.jpg','tomato.jpg','Tshrinivasan','by-sa/3.0'],
+ [['Apple','Red apple'],'Picture_of_Red_Apple.jpg','apple.jpg','Nubelbariloe','by/4.0'],
+ [['Red onion','Red onions','Onion','Onions'],'Red_Onions.jpg','onion.jpg','Gaurav Dhwaj Khadka','by-sa/4.0']
 ];
 export async function seedStarterPhotos(db){
- for(const [names,file,url,artist,license] of starterPhotos)for(const name of names){
-  const i=masterIdentity({name});const meta={imageSource:'Wikimedia Commons',imageArtist:artist,imageCreditUrl:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(file),imageLicense:'CC '+license.replace('/', ' ').toUpperCase(),imageLicenseUrl:'https://creativecommons.org/licenses/'+license+'/',imageMatch:'generic product photograph'};
-  await db.query("INSERT INTO master_product_photos(id,match_key,name_key,size_key,display_name,brand,package_size,asset,photo,origin) VALUES($1,$2,$3,'',$4,'','',$5,$6,'seed') ON CONFLICT(match_key) DO NOTHING",[crypto.randomUUID(),i.key,i.name,name,url,JSON.stringify(meta)])
+ for(const [names,file,assetName,artist,license] of starterPhotos){
+  const bytes=await readFile(new URL('./photo-assets/'+assetName,import.meta.url));
+  const asset=validateAsset('data:image/jpeg;base64,'+bytes.toString('base64'));
+  for(const name of names){
+   const i=masterIdentity({name});const meta={imageSource:'Wikimedia Commons',imageArtist:artist,imageCreditUrl:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(file),imageLicense:'CC '+license.replace('/', ' ').toUpperCase(),imageLicenseUrl:'https://creativecommons.org/licenses/'+license+'/',imageMatch:'generic product photograph'};
+   const result=await db.query("INSERT INTO master_product_photos(id,match_key,name_key,size_key,display_name,brand,package_size,asset,photo,origin) VALUES($1,$2,$3,'',$4,'','',$5,$6,'seed') ON CONFLICT(match_key) DO UPDATE SET asset=EXCLUDED.asset,updated_at=now() WHERE master_product_photos.origin='seed' AND master_product_photos.asset LIKE 'https://%' RETURNING id,photo,updated_at",[crypto.randomUUID(),i.key,i.name,name,asset,JSON.stringify(meta)]);
+   const row=result.rows?.[0];
+   if(row)await db.query("UPDATE products SET data=data||$1::jsonb WHERE data->>'imageLibraryId'=$2",[JSON.stringify(linkedPhoto(row)),row.id]);
+  }
  }
 }
 export async function migratePhotoCatalogue(db){
  await db.query(masterPhotoSchema);
  const client=await db.connect();try{
   await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(72418040)');
+  const localDone=(await client.query("SELECT value FROM settings WHERE key='master-photo-local-v2'")).rows[0];
+  if(!localDone){await seedStarterPhotos(client);await client.query("INSERT INTO settings VALUES('master-photo-local-v2','done')")}
   const done=(await client.query("SELECT value FROM settings WHERE key='master-photo-v1'")).rows[0];if(done){await client.query('COMMIT');return}
   // Keep a reversible journal of previously automatic images; do not expose or alter owner-uploaded photos.
-  await seedStarterPhotos(client);
   const rows=(await client.query("SELECT id,data FROM products")).rows;
   for(const {id,data:p} of rows){
    let patch=productPhotoKeys(p);if(!p.image||p.imageSource&&!p.imageLibraryId){const match=await findMasterPhoto(client,p);if(match)patch={...patch,...match}};
