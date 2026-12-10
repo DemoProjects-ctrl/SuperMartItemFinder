@@ -24,3 +24,18 @@ a{color:var(--accent)}
 ::selection{background:#6a5fd840}
 @media(max-width:720px){.sidebar{box-shadow:10px 0 26px #2b324d55}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Exact-spot finder */
+.where-link{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:0;border-radius:12px;padding:9px 11px;background:var(--surface);box-shadow:var(--inset);color:var(--accent);font-weight:750;font-size:.78rem;cursor:pointer}
+.where-link:hover{color:var(--primary-hover)}
+.where{display:grid;gap:14px}.where-sentence{font-size:1.15rem;line-height:1.5}
+.where-rack{width:100%;height:auto;max-height:300px;border-radius:18px;box-shadow:var(--inset);padding:8px}
+.where-cell{fill:var(--accent-soft);stroke:var(--line);stroke-width:1}.where-cell.hit{fill:var(--coral);stroke:var(--text);stroke-width:3}
+.where-board{fill:var(--muted);opacity:.45}.where-axis{fill:var(--muted);font-size:10px;font-weight:700}
+.where-pin circle{fill:var(--text)}.where-pin text{fill:#fff;font-size:13px;font-weight:800}
+.where-map{margin:0;display:grid;gap:8px}.where-map svg{width:100%;height:auto;max-height:340px;border-radius:18px;box-shadow:var(--inset);padding:6px;background:var(--surface)}
+.where-floor{fill:none;stroke:var(--line);stroke-width:.25}.where-fixture{fill:var(--accent-soft);stroke:var(--line);stroke-width:.08}
+.where-door{fill:var(--teal);opacity:.8}.where-rack-hit{fill:var(--coral);stroke:var(--text);stroke-width:.2}
+.where-ping{fill:none;stroke:var(--coral);stroke-width:.3;animation:wping 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
+.where-label{fill:var(--text);font-weight:800;paint-order:stroke;stroke:var(--surface);stroke-width:.35px}
+@keyframes wping{0%{opacity:1;transform:scale(.6)}100%{opacity:0;transform:scale(1.6)}}
+@media(prefers-reduced-motion:reduce){.where-ping{animation:none}}
