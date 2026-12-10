@@ -35,7 +35,7 @@ function Isometric({layout,selected,path,coordinates,onFixture, angle,zoom}){
   })}
  </svg>
 }
-export default function Store3D({layout,selected=[],path=[],coordinates='',onFixture}){
+export default function Store3D({layout,selected=[],spots=[],path=[],coordinates='',onFixture}){
  const host=useRef(null),engine=useRef(null),[error,setError]=useState(''),[label,setLabel]=useState(''),[angle,setAngle]=useState(0),[zoom,setZoom]=useState(1);
  useEffect(()=>{
   if(!host.current)return;let renderer,controls,observer,scene,camera;let cleanup=()=>{};
@@ -73,10 +73,11 @@ export default function Store3D({layout,selected=[],path=[],coordinates='',onFix
    const draw=()=>renderer.render(scene,camera);controls.addEventListener('change',draw);const resize=()=>{const width=el.clientWidth,height=el.clientHeight;if(!width||!height)return;renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();draw()};observer=new ResizeObserver(resize);observer.observe(el);resize();
    const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down;const onDown=e=>{down=[e.clientX,e.clientY]};const onUp=e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(groups,true)[0];if(hit){let g=hit.object;while(g&&!g.userData.fixture)g=g.parent;const f=g?.userData.fixture;if(f){setLabel(f.name+' · '+f.w.toFixed(2)+' × '+f.h.toFixed(2)+' × '+heightOf(f).toFixed(2)+' m');onFixture?.(f)}}};
    renderer.domElement.addEventListener('pointerdown',onDown);renderer.domElement.addEventListener('pointerup',onUp);
+   for(const sp of spots){const f=layout.fixtures.find(x=>x.id===sp.fid);if(!f)continue;const Zf=heightOf(f),m=new THREE.Mesh(new THREE.BoxGeometry(Math.max(.12,sp.w+.06),Math.max(.12,Zf/Math.max(1,f.rows||1)*.9),Math.max(.12,sp.h+.06)),new THREE.MeshStandardMaterial({color:0xe0687f,emissive:0xe0687f,emissiveIntensity:.5}));m.position.set(sp.x-w/2,Math.max(.06,Zf*sp.z),sp.y-h/2);scene.add(m)}
    engine.current={reset:()=>{controls.reset();draw()},zoom:(n)=>{camera.position.sub(controls.target).multiplyScalar(n).add(controls.target);controls.update();draw()}};
    cleanup=()=>{observer?.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);controls.dispose();scene.traverse(o=>{if(o.geometry&&o.geometry!==geometry)o.geometry.dispose();if(o.material&&!materials.has(o.material.color?.getHex()))o.material.dispose?.()});geometry.dispose();materials.forEach(m=>m.dispose());renderer.dispose();renderer.forceContextLoss();if(el.contains(renderer.domElement))el.removeChild(renderer.domElement);engine.current=null};
   }catch(e){setError('Using compatible isometric mode');renderer?.dispose()}
   return ()=>cleanup();
- },[layout,JSON.stringify(selected),path,coordinates]);
+ },[layout,JSON.stringify(selected),JSON.stringify(spots),path,coordinates]);
  return <div className="three-preview"><div className="three-toolbar"><span><Box size={17}/> Interactive 3D model</span><div>{error&&<button aria-label="Rotate isometric view" onClick={()=>setAngle(a=>(a+1)%4)} title="Rotate 90°"><RotateCcw size={18}/></button>}<button aria-label="Zoom in 3D" onClick={()=>error?setZoom(z=>Math.min(2.5,z*1.25)):engine.current?.zoom(.8)}><ZoomIn size={18}/></button><button aria-label="Zoom out 3D" onClick={()=>error?setZoom(z=>Math.max(.7,z*.8)):engine.current?.zoom(1.25)}><ZoomOut size={18}/></button><button aria-label="Reset 3D view" onClick={()=>error?(setAngle(0),setZoom(1)):engine.current?.reset()}><RotateCcw size={18}/></button></div></div>{error?<Isometric layout={layout} selected={selected} path={path} coordinates={coordinates} angle={angle} zoom={zoom} onFixture={f=>{setLabel(f.name+' · '+f.w.toFixed(2)+' × '+f.h.toFixed(2)+' × '+heightOf(f).toFixed(2)+' m');onFixture?.(f)}}/>:<div ref={host} className="three-canvas"/>}<div className="three-caption">{label||(error?'Compatible isometric view · rotate 90° · zoom · select a fixture':'Drag to rotate · scroll or pinch to zoom · click a fixture to inspect')}</div><p className="small muted">Scale model based on entered measurements. Product packaging is illustrative.</p></div>
 }

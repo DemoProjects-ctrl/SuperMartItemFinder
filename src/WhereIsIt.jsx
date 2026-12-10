@@ -1,5 +1,6 @@
 import React from 'react';
 import {floors} from '../server/floors.js';
+import {slotSpot} from '../server/slots.js';
 
 const ordinal=n=>{const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])};
 
@@ -33,12 +34,13 @@ function MiniMap({store,loc,rack}){
   const fl=floors(store.layout).find(f=>f.id===rack.floorId)||floors(store.layout)[0];
   if(!fl||!fl.width||!fl.height)return null;
   const fx=fl.fixtures||[],entrance=fx.find(f=>f.type==='entrance');
-  const cx=rack.x+rack.w/2,cy=rack.y+rack.h/2,ex=entrance?entrance.x+entrance.w/2:null,ey=entrance?entrance.y+entrance.h/2:null;
+  const sp=slotSpot(rack,loc),cx=sp.x,cy=sp.y,ex=entrance?entrance.x+entrance.w/2:null,ey=entrance?entrance.y+entrance.h/2:null;
   const dist=entrance?Math.round(Math.hypot(cx-ex,cy-ey)):null;
   const fs=Math.max(fl.width,fl.height)/28;
   return <figure className="where-map"><svg viewBox={`-0.5 -0.5 ${fl.width+1} ${fl.height+1}`} role="img" aria-label={`Store floor plan. ${rack.name} is highlighted${dist!=null?`, about ${dist} metres in a straight line from the entrance`:''}.`}>
     <rect x="0" y="0" width={fl.width} height={fl.height} rx={fs} className="where-floor"/>
-    {fx.filter(f=>f.w>0&&f.h>0).map(f=><rect key={f.id} x={f.x} y={f.y} width={f.w} height={f.h} rx={fs/4} className={f.id===rack.id?'where-rack-hit':f.type==='entrance'?'where-door':'where-fixture'}/>)}
+    {fx.filter(f=>f.w>0&&f.h>0).map(f=><rect key={f.id} x={f.x} y={f.y} width={f.w} height={f.h} rx={fs/4} className={f.type==='entrance'?'where-door':'where-fixture'}/>)}
+    <rect x={sp.rect.x-fs*.15} y={sp.rect.y-fs*.15} width={sp.rect.w+fs*.3} height={sp.rect.h+fs*.3} rx={fs/4} className="where-rack-hit"/>
     <circle cx={cx} cy={cy} r={fs*1.5} className="where-ping"/>
     <text x={cx} y={Math.max(fs*1.2,rack.y-fs*0.5)} textAnchor="middle" fontSize={fs*1.3} className="where-label">{rack.name}</text>
     {entrance&&<text x={ex} y={Math.min(fl.height-fs*.5,ey+fs*2)} textAnchor="middle" fontSize={fs*1.2} className="where-label">Entrance</text>}
