@@ -24,3 +24,6 @@ test('route ends next to the requested slot, not just anywhere along the rack',(
   assert.ok(Math.hypot(e1.x-e8.x,e1.y-e8.y)>rack.h*.5||Math.hypot(e1.x-e8.x,e1.y-e8.y)>rack.w*.5,'different slots should end at different places');
   assert.ok(free);
 });
+
+test('bundle route preserves two distinct positions on the same rack',()=>{const id1='slot-one',id2='slot-two',slots={[id1]:{rackId:rack.id,col:1},[id2]:{rackId:rack.id,col:8}};const r=measuredRoute(layout,null,[id1,id2],slots);assert.equal(r.order.length,2);assert.deepEqual(new Set(r.order),new Set([id1,id2]));assert.equal(r.unreachable.length,0)});
+test('slot on a blocked default rack face is not falsely reported as reachable from the opposite side',()=>{const l={width:12,height:10,unit:'m',fixtures:[{id:'entry',type:'entrance',x:1,y:8,w:1,h:1},{id:'rack',type:'shelf',name:'Rack',x:3,y:3,w:6,h:1,rows:4,cols:12,accessSide:'any'},{id:'wall',type:'wall',x:3,y:4,w:6,h:1}]};const r=measuredRoute(l,null,['rack'],{rack:{col:5}});assert.deepEqual(r.unreachable,['rack']);assert.equal(r.order.length,0)});
