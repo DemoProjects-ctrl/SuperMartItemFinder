@@ -1,3 +1,4 @@
+import {ProductPhoto} from './ProductPhoto.jsx';
 import React,{useEffect,useState} from 'react';
 import {fixtures} from '../server/floors.js';
 const money=(n,c='INR')=>n==null?'No data':new Intl.NumberFormat(undefined,{style:'currency',currency:c,maximumFractionDigits:2}).format(n);
@@ -19,11 +20,11 @@ export function MyPickups({api,notify}){
 }
 export function SponsoredResults({store,term,api,add,locate}){
  const [rows,setRows]=useState([]);useEffect(()=>{setRows([]);if(!store?.id||term.trim().length<2)return;let live=true;const t=setTimeout(()=>api('/stores/'+store.id+'/sponsored?q='+encodeURIComponent(term)).then(r=>{if(live)setRows(r)}).catch(()=>{}),400);return()=>{live=false;clearTimeout(t)}},[store?.id,term]);
- return rows.length>0&&<section className="surface panel stack"><h2>Sponsored results</h2><p className="small muted">Paid placement · separate from regular search results.</p><div className="retail-grid">{rows.map(p=><article className="retail-card stack" key={p.id}><span className="pill">Sponsored by {p.sponsoredBy}</span><h3>{p.name}</h3><p>{money(p.price,store.currency)} · {p.quantity} in stock</p><div className="row-actions"><B onClick={()=>add(p)}>Add to list</B><B onClick={()=>locate(p)}>Locate</B></div></article>)}</div></section>
+ return rows.length>0&&<section className="surface panel stack"><h2>Sponsored results</h2><p className="small muted">Paid placement · separate from regular search results.</p><div className="retail-grid">{rows.map(p=><article className="retail-card stack" key={p.id}><span className="pill">Sponsored by {p.sponsoredBy}</span><ProductPhoto product={p}/><h3>{p.name}</h3><p>{money(p.price,store.currency)} · {p.quantity} in stock</p><div className="row-actions"><B onClick={()=>add(p)}>Add to list</B><B onClick={()=>locate(p)}>Locate</B></div></article>)}</div></section>
 }
 export function NearbyItems({store,item,api,add,locate}){
  const [rows,setRows]=useState([]);useEffect(()=>{setRows([]);if(!item?.id||!store?.id)return;let live=true;api('/stores/'+store.id+'/nearby/'+item.id).then(r=>{if(live)setRows(r)}).catch(()=>{});return()=>{live=false}},[store?.id,item?.id]);
- return rows.length>0&&<section className="surface panel stack"><h2>Also near your item</h2><p className="small muted">Related in-stock items on nearby racks on the same floor, based on mapped distance.</p><div className="retail-grid">{rows.map(p=><article className="retail-card stack" key={p.id}><strong>{p.name}</strong><p>{money(p.price,store.currency)} · {p.packageSize||p.category}</p><div className="row-actions"><B onClick={()=>add(p)}>Add to list</B><B onClick={()=>locate(p)}>Locate</B></div></article>)}</div></section>
+ return rows.length>0&&<section className="surface panel stack"><h2>Also near your item</h2><p className="small muted">Related in-stock items on nearby racks on the same floor, based on mapped distance.</p><div className="retail-grid">{rows.map(p=><article className="retail-card stack" key={p.id}><ProductPhoto product={p}/><strong>{p.name}</strong><p>{money(p.price,store.currency)} · {p.packageSize||p.category}</p><div className="row-actions"><B onClick={()=>add(p)}>Add to list</B><B onClick={()=>locate(p)}>Locate</B></div></article>)}</div></section>
 }
 export function GrowthManager({branch,products,api,notify,go}){
  const base='/manage/stores/'+branch.id, [d,setD]=useState(null),[config,setConfig]=useState({promoted:[],pickupEnabled:false}),[sponsor,setSponsor]=useState(emptySponsor),[pilot,setPilot]=useState({start:today(),scope:'Whole store'}),[day,setDay]=useState(blankDay),[receiptCodes,setCodes]=useState({}),[trendTerm,setTrendTerm]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
