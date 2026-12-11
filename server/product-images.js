@@ -1,3 +1,4 @@
+import {saveCandidate} from './photo-review.js';
 import {masterIdentity,qualifiedName,findMasterPhoto,upsertMasterPhoto,attachMissingMaster,cacheAutoAsset,productPhotoKeys} from './master-photos.js';
 import {normalize,packageKey} from './catalog.js';
 export const imageSchema=`
@@ -61,12 +62,33 @@ export function selectPhoto(product,candidates,host){
  const unique=new Map();
  for(const p of candidates){const code=codeKey(p.code||p._id),m=nameMatch(product,p);if(code&&m)unique.set(code,{p,m})}
  if(!unique.size)return null;
+ if(unique.size>1)return null;
  const identity=imageIdentity(product),ranked=[...unique.values()].sort((a,b)=>b.m.score-a.m.score);
  const {p,m}=ranked[0],code=String(p.code||p._id||'');
  // Same exact product name is the deciding factor. A different catalogue barcode is not an error.
  // An unknown brand or package is explicitly labelled representative, never an exact packaging claim.
  const match=identity.size?'exact product name and size':'exact product name';
  return {image:photo(p),imageSource:sourceNames[host],imageCreditUrl:'https://'+host+'/product/'+encodeURIComponent(code),imageMatch:match,imageLicense:'CC BY-SA',imageLicenseUrl:'https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/tutorials/license-be-on-the-legal-side/',imageCatalogCode:code};
+}
+// Similar catalogue names are review-only: require the same stated brand and known pack size.
+export function selectReviewPhoto(product,candidates,host){
+ if(!apiHosts.has(host))return null;
+ const i=imageIdentity(product);if(!i.brand||!i.size)return null;
+ const tokens=words([i.name,product.aliases||'',product.keywords||''].join(' '));
+ for(const b of words(i.brand))tokens.delete(b);
+ if(!tokens.size)return null;
+ const ranked=[];
+ for(const p of candidates){
+  const brands=String(p.brands||'').split(',').map(normalize),code=codeKey(p.code||p._id);
+  if(!code||!photo(p)||!brands.includes(i.brand)||sizeOf(p)!==i.size)continue;
+  const name=names(p)[0]||'',c=words(name);for(const b of words(i.brand))c.delete(b);
+  const overlap=[...c].filter(w=>tokens.has(w)).length;
+  if(!overlap)continue;
+  ranked.push({p,name,code,score:overlap/Math.max(1,c.size)});
+ }
+ ranked.sort((a,b)=>b.score-a.score||a.code.localeCompare(b.code));const best=ranked[0];
+ if(!best)return null;
+ return {image:photo(best.p),imageSource:sourceNames[host],imageCreditUrl:'https://'+host+'/product/'+encodeURIComponent(best.code),imageMatch:'candidate — review required',imageLicense:'CC BY-SA',imageLicenseUrl:'https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/tutorials/license-be-on-the-legal-side/',imageCatalogCode:best.code,reviewOnly:true,candidateName:best.name,candidateBrand:String(best.p.brands||''),candidateSize:String(best.p.quantity||'')};
 }
 // Preserve manual photos, keep auto attribution only if the current product and image still match.
 export function reconcileImage(next,previous,request){
@@ -127,11 +149,11 @@ export async function lookupPhoto(p,db,request=fetch){
    const modern=new URL('https://'+modernHost+'/search');modern.search=new URLSearchParams({q:query,langs:'en',page:'1',page_size:'30',fields});
    const {body}=await getJson(modern,db,request);
    const hits=Array.isArray(body.hits)?body.hits:Array.isArray(body.products)?body.products:[];
-   const match=selectPhoto(p,hits.map(h=>h._source||h),host,false);if(match)return match;
+   const candidates=hits.map(h=>h._source||h);const match=selectPhoto(p,candidates,host)||selectReviewPhoto(p,candidates,host);if(match)return match;
   }
   const legacy=new URL('https://'+host+'/cgi/search.pl');legacy.search=new URLSearchParams({search_terms:query,search_simple:'1',action:'process',json:'1',page_size:'30',fields});
   const {host:actual,body}=await getJson(legacy,db,request);
-  const match=selectPhoto(p,Array.isArray(body.products)?body.products:[],actual,false);if(match)return match;
+  const candidates=Array.isArray(body.products)?body.products:[];const match=selectPhoto(p,candidates,actual)||selectReviewPhoto(p,candidates,actual);if(match)return match;
 
  }catch(e){error=e}
  // Independent open-licensed photo source, not a workaround against Open Facts rate limits.
@@ -161,8 +183,9 @@ export async function processImageJob(pool,{lookup=lookupPhoto,cacheAsset=cacheA
    }
   }catch(e){const minutes=e.minutes||15;console.info('Product photo retry:',e.message);await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,'retry',1,now()+$3*interval '1 minute') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status='retry',attempts=product_image_jobs.attempts+1,retry_at=EXCLUDED.retry_at,updated_at=now() WHERE product_image_jobs.cache_key=$2 OR product_image_jobs.cache_key NOT LIKE 'v4:%'",[row.id,key,minutes]);return true}
   await db.query('BEGIN');try{const live=(await db.query('SELECT data FROM products WHERE id=$1 FOR UPDATE',[row.id])).rows[0];if(live&&!live.data.image&&imageKey(live.data)===key){
-   if(result){const linked=result.imageLibraryId?result:await upsertMasterPhoto(db,live.data,asset,result);if(linked){await db.query('UPDATE products SET data=data||$1::jsonb WHERE id=$2',[JSON.stringify({...linked,...productPhotoKeys(live.data)}),row.id]);await attachMissingMaster(db,live.data,linked);console.info('Product photo saved to shared catalogue');result=linked}else result=null}
-   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,$3,1,now()+interval '7 days') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[row.id,key,result?'matched':'not_found'])
+   if(result?.reviewOnly){await saveCandidate(db,live.data,result,asset)}
+   else if(result){const linked=result.imageLibraryId?result:await upsertMasterPhoto(db,live.data,asset,result);if(linked){await db.query('UPDATE products SET data=data||$1::jsonb WHERE id=$2',[JSON.stringify({...linked,...productPhotoKeys(live.data)}),row.id]);await attachMissingMaster(db,live.data,linked);console.info('Product photo saved to shared catalogue');result=linked}else result=null}
+   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,$3,1,now()+interval '7 days') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[row.id,key,result?.reviewOnly?'review':result?'matched':'not_found'])
   }await db.query('COMMIT')}catch(e){await db.query('ROLLBACK');throw e}
   return true;
  }finally{if(locked)await db.query('SELECT pg_advisory_unlock(72418039)').catch(()=>{});db.release()}
