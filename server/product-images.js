@@ -1,7 +1,8 @@
+import {generationSchema,referencePipeline,searchOpenverse} from './reference-images.js';
 import {saveCandidate} from './photo-review.js';
 import {masterIdentity,qualifiedName,findMasterPhoto,upsertMasterPhoto,attachMissingMaster,cacheAutoAsset,productPhotoKeys} from './master-photos.js';
 import {normalize,packageKey} from './catalog.js';
-export const imageSchema=`
+export const imageSchema=generationSchema+`
 CREATE TABLE IF NOT EXISTS product_image_jobs(product_id text PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,cache_key text NOT NULL,status text NOT NULL,attempts integer NOT NULL DEFAULT 0,retry_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS product_image_jobs_retry ON product_image_jobs(retry_at);
 CREATE TABLE IF NOT EXISTS product_image_cache(cache_key text PRIMARY KEY,result jsonb,expires timestamptz NOT NULL);
@@ -11,7 +12,7 @@ const sizePattern=/\b(\d+(?:\.\d+)?)\s*(kilograms?|kgs?|grams?|gms?|millilitres?
 function embeddedSize(s){const m=[...String(s||'').matchAll(sizePattern)].at(-1);if(!m)return '';const units=m[2].toLowerCase();const u=/^kg|^kilo/.test(units)?'kg':/^ml|^milli[l]/.test(units)?'ml':/^mg/.test(units)?'mg':/^l/.test(units)?'l':'g';return packageKey({packageSize:m[1]+u})}
 const strippedName=s=>normalize(String(s||'').replace(sizePattern,' '));
 export function imageIdentity(p){return {barcode:String(p.barcode||'').replace(/\s/g,''),name:strippedName(p.name),brand:normalize(p.brand),size:packageKey(p)||embeddedSize(p.name),category:normalize(p.category)}}
-export const imageKey=p=>'v4:'+masterIdentity(p).key;
+export const imageKey=p=>'v5:'+masterIdentity(p).key;
 const codeKey=v=>/^\d{8,14}$/.test(String(v||''))?String(v).replace(/^0+(?=\d)/,''):'';
 const apiHosts=new Set(['world.openfoodfacts.org','world.openbeautyfacts.org','world.openproductsfacts.org','world.openpetfoodfacts.org']);
 const commonsHost='commons.wikimedia.org',modernHost='search.openfoodfacts.org';
@@ -167,25 +168,28 @@ export async function queueProductImage(db,id,p,force=false){
  if(force)await db.query('DELETE FROM product_image_cache WHERE cache_key=$1 AND result IS NULL',[key]);
  await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status) VALUES($1,$2,'pending') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status='pending',attempts=0,retry_at=now(),updated_at=now() WHERE product_image_jobs.cache_key<>EXCLUDED.cache_key OR $3",[id,key,force])
 }
-export async function processImageJob(pool,{lookup=lookupPhoto,cacheAsset=cacheAutoAsset}={}){
+export async function processImageJob(pool,{lookup=lookupPhoto,cacheAsset=cacheAutoAsset,pipeline=referencePipeline,extraSearch=lookup===lookupPhoto?searchOpenverse:null}={}){
  const db=await pool.connect();let locked=false;
  try{
   locked=(await db.query('SELECT pg_try_advisory_lock(72418039) AS ok')).rows[0]?.ok;if(!locked)return false;
-  const row=(await db.query("SELECT p.id,p.data,j.status,j.attempts FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id LEFT JOIN product_image_jobs j ON j.product_id=p.id WHERE COALESCE(p.data->>'image','')='' AND s.demo=false AND u.partner_access=true AND (j.product_id IS NULL OR j.retry_at<=now() OR j.cache_key NOT LIKE 'v4:%') ORDER BY j.retry_at NULLS FIRST,p.id LIMIT 1")).rows[0];if(!row)return false;
+  const row=(await db.query("SELECT p.id,p.data,j.status,j.attempts FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id LEFT JOIN product_image_jobs j ON j.product_id=p.id WHERE COALESCE(p.data->>'image','')='' AND s.demo=false AND u.partner_access=true AND (j.product_id IS NULL OR j.retry_at<=now() OR j.cache_key NOT LIKE 'v5:%') ORDER BY j.retry_at NULLS FIRST,p.id LIMIT 1")).rows[0];if(!row)return false;
   const key=imageKey(row.data);let result,asset=null;
   try{
    result=await findMasterPhoto(db,row.data);
    if(!result){
     const cached=(await db.query('SELECT result FROM product_image_cache WHERE cache_key=$1 AND expires>now()',[key])).rows[0];
-    result=cached?cached.result:await lookup(row.data,db);
+    let lookupError=null;try{result=cached?cached.result:await lookup(row.data,db)}catch(e){lookupError=e;result=null}
+    if(!result&&extraSearch){const alternatives=await extraSearch(row.data,{db});for(const candidate of alternatives){const bytes=await cacheAsset(candidate.image);if(bytes){result=candidate;asset=bytes;break}}}
+    if(!result&&lookupError)throw lookupError;
     if(!cached)await db.query("INSERT INTO product_image_cache VALUES($1,$2,now()+$3*interval '1 day') ON CONFLICT(cache_key) DO UPDATE SET result=EXCLUDED.result,expires=EXCLUDED.expires",[key,result?JSON.stringify(result):null,result?180:7]);
-    if(result){asset=await cacheAsset(result.image);if(!asset)throw new RetryError('Catalogue photo could not be downloaded',30)}
+    if(result){asset=asset||await cacheAsset(result.image);if(!asset)throw new RetryError('Catalogue photo could not be downloaded',30);({result,asset}=await pipeline(db,row.data,result,asset));if(extraSearch&&result.reviewOnly){const alternatives=await extraSearch(row.data,{db});for(const candidate of alternatives){if(candidate.image===result.image)continue;const bytes=await cacheAsset(candidate.image);if(!bytes)continue;const next=await pipeline(db,row.data,candidate,bytes);if(!next.result.reviewOnly){({result,asset}=next);break}}}}
    }
-  }catch(e){const minutes=e.minutes||15;console.info('Product photo retry:',e.message);await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,'retry',1,now()+$3*interval '1 minute') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status='retry',attempts=product_image_jobs.attempts+1,retry_at=EXCLUDED.retry_at,updated_at=now() WHERE product_image_jobs.cache_key=$2 OR product_image_jobs.cache_key NOT LIKE 'v4:%'",[row.id,key,minutes]);return true}
+  }catch(e){const minutes=e.minutes||15;console.info('Product photo retry:',e.message);await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,'retry',1,now()+$3*interval '1 minute') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status='retry',attempts=product_image_jobs.attempts+1,retry_at=EXCLUDED.retry_at,updated_at=now() WHERE product_image_jobs.cache_key=$2 OR product_image_jobs.cache_key NOT LIKE 'v5:%'",[row.id,key,minutes]);return true}
   await db.query('BEGIN');try{const live=(await db.query('SELECT data FROM products WHERE id=$1 FOR UPDATE',[row.id])).rows[0];if(live&&!live.data.image&&imageKey(live.data)===key){
    if(result?.reviewOnly){await saveCandidate(db,live.data,result,asset)}
    else if(result){const linked=result.imageLibraryId?result:await upsertMasterPhoto(db,live.data,asset,result);if(linked){await db.query('UPDATE products SET data=data||$1::jsonb WHERE id=$2',[JSON.stringify({...linked,...productPhotoKeys(live.data)}),row.id]);await attachMissingMaster(db,live.data,linked);console.info('Product photo saved to shared catalogue');result=linked}else result=null}
-   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,$3,1,now()+interval '7 days') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[row.id,key,result?.reviewOnly?'review':result?'matched':'not_found'])
+   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,$3,1,now()+interval '7 days') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[row.id,key,result?.reviewOnly?'review':result?'matched':'not_found']);
+   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) SELECT p.id,$1,$2,1,now()+interval '7 days' FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id WHERE p.id<>$3 AND p.data->>'photoKey'=$4 AND COALESCE(p.data->>'image','')='' AND s.demo=false AND u.partner_access=true ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[key,result?.reviewOnly?'review':result?'matched':'not_found',row.id,masterIdentity(live.data).key])
   }await db.query('COMMIT')}catch(e){await db.query('ROLLBACK');throw e}
   return true;
  }finally{if(locked)await db.query('SELECT pg_advisory_unlock(72418039)').catch(()=>{});db.release()}
