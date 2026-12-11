@@ -1,4 +1,4 @@
-import {reviewSchema,validPhotoKey,missingSQL,permanentAsset,verifyPhoto} from './photo-review.js';
+import {reviewSchema,validPhotoKey,missingSQL,permanentAsset,verifyPhoto,visionConfiguration,checkGeminiConnection} from './photo-review.js';
 import {migratePhotoCatalogue,productPhotoKeys,isLibraryPath,findMasterPhoto,approvedAdminPhoto,upsertMasterPhoto,applyMasterToInventory} from './master-photos.js';
 import {imageSchema,reconcileImage,queueProductImage,startImageWorker} from './product-images.js';
 import {growthSchema,registerGrowth,growthSettings} from './growth-api.js';
@@ -132,7 +132,7 @@ app.get('/api/admin/photo-review',auth,admin,async(req,res)=>{
  const term=clean(req.query.q).toLowerCase(),offset=Math.max(0,Math.min(100000,Math.floor(Number(req.query.offset)||0)));
  const items=(await q(missingSQL,[term,offset])).rows;
  const coverage=await one("SELECT count(*)::int AS products,(count(*) FILTER (WHERE COALESCE(p.data->>'image','')<>''))::int AS with_photo FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id WHERE s.demo=false AND u.partner_access=true");
- res.json({items,total:items[0]?.total||0,coverage,aiConfigured:!!process.env.PHOTO_VISION_API_KEY})
+ res.json({items,total:items[0]?.total||0,coverage,aiConfigured:!!visionConfiguration().provider,aiProvider:visionConfiguration().provider})
 });
 app.get('/api/admin/photo-review/:key',auth,admin,async(req,res)=>{
  if(!validPhotoKey(req.params.key))throw err(400,'Invalid product key');
@@ -146,7 +146,7 @@ app.post('/api/admin/photo-review/:key/retry',auth,admin,async(req,res)=>{
  res.json({queued:r.rowCount})
 });
 app.post('/api/admin/photo-verify',auth,admin,async(req,res)=>{
- if(!process.env.PHOTO_VISION_API_KEY)return res.json({status:'not_configured',reason:'AI vision is not configured. Review manually.'});
+ if(!visionConfiguration().provider)return res.json({status:'not_configured',reason:'AI vision is not configured. Review manually.'});
  let item,asset;try{item=approvedAdminPhoto(req.body);asset=await permanentAsset(item.asset)}catch(e){throw err(400,e.message)}
  res.json(await verifyPhoto(item,asset))
 });
@@ -161,4 +161,4 @@ app.get('/api/admin/overview',auth,admin,async(req,res)=>{const [counts,events,u
 registerRetail(app,{q,one,pool,auth,customer,access,err,uid});registerGrowth(app,{q,one,pool,auth,customer,access,err,uid});
 app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint not found'}));app.use((req,res,next)=>{if(/^\/(partner|admin|shop|login|register)(\/|$)/.test(req.path))res.set('X-Robots-Tag','noindex, nofollow, noarchive');next()});
 app.use(express.static(resolve('dist'),{setHeaders:(res,path)=>{if(path.endsWith('.html'))res.set('Cache-Control','no-store')}}));app.get(/.*/,(req,res)=>{res.set('Cache-Control','no-store');if(!/^\/(?:$|(?:login|register|shop|help|privacy|terms|photo-credits|customer|partner|admin)(?:\/|$))/.test(req.path))res.status(404);res.sendFile(resolve('dist/index.html'))});app.use((e,req,res,next)=>{if(!e.status)console.error(e.message);res.status(e.status||500).json({error:e.status?e.message:'Unexpected server error'})});
-const port=Number(process.env.PORT||3000);init().then(()=>{startImageWorker(pool);app.listen(port,'0.0.0.0',()=>console.log('MartItemFinder listening on '+port))}).catch(e=>{console.error('Database startup failed:',e.message);process.exit(1)});
+const port=Number(process.env.PORT||3000);init().then(()=>{startImageWorker(pool);if(visionConfiguration().provider==='gemini')checkGeminiConnection().then(r=>console.info('Gemini vision model check:',r.status,r.model||''));app.listen(port,'0.0.0.0',()=>console.log('MartItemFinder listening on '+port))}).catch(e=>{console.error('Database startup failed:',e.message);process.exit(1)});
