@@ -102,7 +102,7 @@ The admin Product image library now groups missing inventory photos by canonical
 
 ### Navigation-focused 3D store map
 
-The original pastel 3D layout is the active view: a simple measured scale model with coloured shelves and a purple walking path. A prominent pink marker identifies precisely the selected shelf compartment, matching 2D navigation coordinates and the rack access face. Shelf 1 is the top level; a location card displays the exact rack, shelf and slot, and selecting it focuses the camera. The WebGL and compatible isometric views both highlight the target. The shopping map loads inventory for the entire active floor. Stock is represented with simple coloured product shapes only in actual occupied positions. No fictitious stock is added. The shared photograph catalogue remains available in product listings.
+The original pastel 3D layout is the active view: a simple measured scale model with coloured shelves and a purple walking path. A prominent pink marker identifies precisely the selected shelf compartment, matching 2D navigation coordinates and the rack access face. Shelf 1 is the top level; a location card displays the exact rack, shelf and slot, and selecting it focuses the camera. The WebGL and compatible isometric views both highlight the target. The original colourful rectangular blocks represent the shelf compartments, rather than actual product stock or quantities. The shared photograph catalogue and live stock remain available in product listings. The 3D diagram intentionally uses the earlier illustrative style for wayfinding.
 
 ### Reference-based AI product pictures
 
