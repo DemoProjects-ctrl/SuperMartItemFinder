@@ -24,8 +24,11 @@ export function rackStock(products,f){
 }
 export function productLook(p){
  const t=((p.name||'')+' '+(p.category||'')+' '+(p.description||'')).toLowerCase();
- const color=palette[hash((p.brand||'')+' '+p.name)%palette.length];let shape='box',width=.65,height=.8,depth=.48;
- if(/toothpaste|ointment|\btube\b/.test(t)){shape='tube';width=.48;height=.8;depth=.28}
+ let color=palette[hash((p.brand||'')+' '+p.name)%palette.length];let shape='box',width=.65,height=.8,depth=.48;
+ if(!p.brand&&/\b(apples?|tomato(?:es)?|potato(?:es)?|onions?|oranges?|lemons?|eggs?|bananas?)\b/.test(String(p.name||'').toLowerCase())&&!/juice|sauce|ketchup|powder|chips|packet|carton|packaged|biscuit|noodle|masala|cake|bread|candy|jam|pickle|flavour|flavor|cream/.test(t)){
+  shape=/\bbananas?\b/.test(t)?'banana':'produce';color=/tomato|apple/.test(t)?0xb63f34:/orange/.test(t)?0xe68b29:/lemon|banana/.test(t)?0xe1c454:/onion/.test(t)?0x9e5662:/egg/.test(t)?0xf0e3ce:0xaa885f;width=.65;height=.52;depth=.62;
+ }
+ else if(/toothpaste|ointment|\btube\b/.test(t)){shape='tube';width=.48;height=.8;depth=.28}
  else if(/shampoo|handwash|hand wash|conditioner|detergent liquid|cleaner|water|juice|beverage|cola|oil|sauce|ketchup|drink|syrup|squash/.test(t)){shape='bottle';width=.49;height=.9;depth=.55}
  else if(/milk.*(packet|pouch)|\bpouch\b|rice|flour|atta|sugar|dal|pulse|lentil|grain|salt|snack|chips|bhujia|kurkure|noodle|pasta|namkeen|spice|masala|seed|detergent powder/.test(t)){shape='pouch';width=.84;height=.8;depth=.46}
  else if(/\bcan\b|\bcanned\b|\btinned\b|\btin\b/.test(t)){shape='can';width=.58;height=.7;depth=.58}
