@@ -1,8 +1,9 @@
-/* Showroom look: remembers the wall (accent) and moves a soft torch glow with the pointer. */
+/* Apply the saved application theme before React mounts to avoid flashing. */
 (function(){
-  var r=document.documentElement;
-  try{r.dataset.wall=localStorage.getItem('mart-wall')||'plaster'}catch(e){r.dataset.wall='plaster'}
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches||matchMedia('(pointer: coarse)').matches)return;
-  var x=0,y=0,t=0;
-  addEventListener('pointermove',function(e){x=e.clientX;y=e.clientY;if(!t)t=requestAnimationFrame(function(){r.style.setProperty('--mx',x+'px');r.style.setProperty('--my',y+'px');t=0})},{passive:true});
+  var r=document.documentElement,t='light';
+  try{t=localStorage.getItem('mart-theme')==='dark'?'dark':'light'}catch(e){}
+  r.dataset.theme=t;
+  var m=document.querySelector('meta[name="theme-color"]');
+  function update(){if(m)m.content=r.dataset.theme==='dark'?'#252533':'#e6e9f0'}
+  update();new MutationObserver(update).observe(r,{attributes:true,attributeFilter:['data-theme']});
 })();
