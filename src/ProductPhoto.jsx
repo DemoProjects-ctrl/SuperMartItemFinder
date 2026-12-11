@@ -1,0 +1,11 @@
+import React,{useEffect,useState} from 'react';
+import {Package} from 'lucide-react';
+import {photoPreview} from './photo-preview.js';
+export function ProductPhoto({product,compact=false}){
+ const src=product?.image||'',preview=photoPreview(product),[failed,setFailed]=useState([]);
+ const source=src&&!failed.includes(src)?src:preview&&!failed.includes(preview)?preview:'';
+ const illustrative=!!source&&source===preview;
+ useEffect(()=>setFailed([]),[src,preview]);
+ return <div className={'product-photo '+(compact?'compact':'')}><div className={'product-photo-frame '+(!source?'photo-placeholder':'')} style={{position:'relative'}}>{source?<><img src={source} alt={(product.name||'Product')+(illustrative?' (illustrative photograph of the food, not the branded package)':'')} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>setFailed(old=>old.includes(source)?old:[...old,source])}/>{illustrative&&<span style={{position:'absolute',right:5,bottom:5,background:'rgba(255,255,255,.92)',color:'#333',fontSize:10,padding:'2px 5px',borderRadius:5,lineHeight:1.1}} title="Photograph of the food, not the exact branded package">Illustrative</span>}</>:<span role="img" aria-label="Product photograph not available"><Package size={compact?24:34} strokeWidth={1.5}/></span>}</div></div>
+}
+export const photoStatus=p=>p.image?(p.imageLibraryId?'Shared photo':'Manual photo'):p.imageStatus==='not_found'?'No verified match':p.imageStatus==='retry'?'Retry scheduled':'Waiting for photo';

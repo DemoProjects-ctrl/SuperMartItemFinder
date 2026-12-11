@@ -1,3 +1,4 @@
+import {ProductPhoto} from './ProductPhoto.jsx';
 import React from 'react';
 import {floors} from '../server/floors.js';
 import {slotSpot} from '../server/slots.js';
@@ -53,7 +54,7 @@ export default function WhereIsIt({product,store,loc,rack,onRoute,close,Sheet,Bu
   if(!spot)return null;
   return <Sheet title="Exactly where is it?" close={close}>
     <div className="where">
-      <h3>{product.name}{product.packageSize?' · '+product.packageSize:''}</h3>
+      <ProductPhoto product={product}/><h3>{product.name}{product.packageSize?' · '+product.packageSize:''}</h3>
       <p className="where-sentence" aria-live="polite"><strong>{spot.where}</strong><br/>On <strong>{spot.vertical}</strong>, in <strong>{spot.horizontal}</strong>.</p>
       <p className="small muted">Stand facing the rack. Shelves are counted from the top, slots from your left. This rack has {spot.rows} shelf{spot.rows===1?'':'s'} with {spot.cols} slot{spot.cols===1?'':'s'} each.</p>
       <RackFront rack={rack} loc={loc}/>
