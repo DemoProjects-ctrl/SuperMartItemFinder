@@ -36,10 +36,10 @@ export function metadata(p){return Object.fromEntries(metaKeys.filter(k=>typeof 
 export function linkedPhoto(row){return {...metadata(row.photo),image:'/product-photos/'+row.id+'?v='+Math.floor(new Date(row.updated_at).getTime()/1000),imageLibraryId:row.id,imageSource:row.photo?.imageSource||'Shared product catalogue',imageMatch:row.photo?.imageMatch||'approved master photo'}}
 export async function findMasterPhoto(db,p){
  const i=masterIdentity(p);
- const rows=(await db.query("SELECT id,photo,updated_at FROM master_product_photos WHERE (match_key=$1 OR (name_key=$2 AND ($3='' OR (size_key='' AND origin IN ('admin','seed'))))) AND id<>$4 ORDER BY (match_key=$1) DESC,(origin='admin') DESC,updated_at DESC LIMIT 2",[i.key,i.name,i.pack,p.photoSkipId||''])).rows;
+ const rows=(await db.query("SELECT id,photo,updated_at FROM master_product_photos WHERE (match_key=$1 OR (name_key=$2 AND ($3='' OR (size_key='' AND origin IN ('admin','seed'))))) AND id<>$4 AND asset LIKE 'data:image/%' AND (origin IN ('admin','seed') OR photo->>'imageMatch' IN ('AI-verified reference photograph','AI-generated reference-based rendering','generic product photograph')) ORDER BY (match_key=$1) DESC,(origin='admin') DESC,updated_at DESC LIMIT 2",[i.key,i.name,i.pack,p.photoSkipId||''])).rows;
  if(!rows.length)return null;
  // Prefer exact identity. If no pack specified, never choose between ambiguous variants.
- if(rows.length>1){const exact=(await db.query('SELECT id,photo,updated_at FROM master_product_photos WHERE match_key=$1 AND id<>$2',[i.key,p.photoSkipId||''])).rows[0];if(!exact)return null;return linkedPhoto(exact)}
+ if(rows.length>1){const exact=(await db.query("SELECT id,photo,updated_at FROM master_product_photos WHERE match_key=$1 AND id<>$2 AND asset LIKE 'data:image/%' AND (origin IN ('admin','seed') OR photo->>'imageMatch' IN ('AI-verified reference photograph','AI-generated reference-based rendering','generic product photograph'))",[i.key,p.photoSkipId||''])).rows[0];if(!exact)return null;return linkedPhoto(exact)}
  return linkedPhoto(rows[0])
 }
 export function validateAsset(value){
@@ -68,7 +68,7 @@ export async function upsertMasterPhoto(db,p,asset,photo,origin='auto'){
  const row=(await db.query(`INSERT INTO master_product_photos(id,match_key,name_key,size_key,display_name,brand,package_size,asset,photo,origin)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
  ON CONFLICT(match_key) DO UPDATE SET asset=EXCLUDED.asset,photo=EXCLUDED.photo,origin=EXCLUDED.origin,display_name=EXCLUDED.display_name,brand=EXCLUDED.brand,package_size=EXCLUDED.package_size,updated_at=now()
- WHERE EXCLUDED.origin='admin' RETURNING id,photo,updated_at`,[id,i.key,i.name,i.pack,String(p.name).slice(0,240),String(p.brand||'').slice(0,240),String(p.packageSize||'').slice(0,100),asset,JSON.stringify(metadata(photo)),origin])).rows[0];
+ WHERE EXCLUDED.origin='admin' OR (EXCLUDED.origin='auto' AND master_product_photos.origin='auto' AND (master_product_photos.asset NOT LIKE 'data:image/%' OR COALESCE(master_product_photos.photo->>'imageMatch','') NOT IN ('AI-verified reference photograph','AI-generated reference-based rendering','generic product photograph'))) RETURNING id,photo,updated_at`,[id,i.key,i.name,i.pack,String(p.name).slice(0,240),String(p.brand||'').slice(0,240),String(p.packageSize||'').slice(0,100),asset,JSON.stringify(metadata(photo)),origin])).rows[0];
  return row?linkedPhoto(row):findMasterPhoto(db,p)
 }
 export async function attachMissingMaster(db,p,linked){
@@ -81,15 +81,18 @@ export async function applyMasterToInventory(db,p,linked){
  await db.query("UPDATE product_image_jobs j SET status='pending',retry_at=now() FROM products p WHERE p.id=j.product_id AND p.data->>'photoNameKey'=$1 AND COALESCE(p.data->>'image','')='' ",[i.name])
 }
 const safeAutoAsset=url=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&((['images.openfoodfacts.org','images.openbeautyfacts.org','images.openproductsfacts.org','images.openpetfoodfacts.org','static.openfoodfacts.org','static.openbeautyfacts.org','static.openproductsfacts.org'].includes(u.hostname)&&u.pathname.startsWith('/images/products/'))||(['upload.wikimedia.org','thumb.wikimedia.org'].includes(u.hostname)&&u.pathname.startsWith('/wikipedia/commons/'))||(u.hostname==='live.staticflickr.com'&&/^\/\d+\/[\w-]+\.jpg$/.test(u.pathname)))}catch{return false}};
-export async function cacheAutoAsset(url,request=fetch){
+export async function downloadAutoAsset(url,request=fetch,maxBytes=750000){
  if(!safeAutoAsset(url))return null;
  try{
-  const res=await request(url,{redirect:'error',signal:AbortSignal.timeout(8000),headers:{'User-Agent':'MartItemFinder/1.0 (https://martitemfinder-production.up.railway.app/)'}});
+  const res=await request(url,{redirect:'error',signal:AbortSignal.timeout(10000),headers:{'User-Agent':'MartItemFinder/1.0 (https://martitemfinder-production.up.railway.app/)'}});
   if(!res.ok)return null;const type=String(res.headers.get('content-type')||'').split(';')[0].replace(/^image\//,'');
-  if(!['jpeg','png','webp'].includes(type)||Number(res.headers.get('content-length'))>750000)return null;
-  const chunks=[];let total=0;for await(const chunk of res.body){total+=chunk.length;if(total>750000){return null}chunks.push(Buffer.from(chunk))}
-  const bytes=Buffer.concat(chunks);return validImage(bytes,type)?'data:image/'+type+';base64,'+bytes.toString('base64'):null
+  if(!['jpeg','png','webp'].includes(type)||Number(res.headers.get('content-length'))>maxBytes)return null;
+  const chunks=[];let total=0;for await(const chunk of res.body){total+=chunk.length;if(total>maxBytes)return null;chunks.push(Buffer.from(chunk))}
+  const bytes=Buffer.concat(chunks);return validImage(bytes,type)?Object.assign(bytes,{photoType:type}):null
  }catch{return null}
+}
+export async function cacheAutoAsset(url,request=fetch){
+ const bytes=await downloadAutoAsset(url,request);return bytes?'data:image/'+bytes.photoType+';base64,'+bytes.toString('base64'):null
 }
 // Verified, openly licensed starter photographs (no API lookup needed). Only exact unbranded names match.
 const starterPhotos=[

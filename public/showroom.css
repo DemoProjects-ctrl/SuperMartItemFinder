@@ -110,3 +110,5 @@
 .sw-tag b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .sw.zoomed .sw-wall .sw-tag{visibility:hidden}
 .sw-feature h2{font-size:clamp(1.25rem,2.3cqw,2rem);line-height:1.15;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+
+.sw-photo-label{position:absolute;bottom:4px;right:4px;z-index:3;background:var(--wall-panel);color:var(--wall-text);padding:2px 5px;border-radius:5px;font-size:.65rem}

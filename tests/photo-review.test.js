@@ -27,11 +27,11 @@ test('optional AI verifier fails safe, does not send image without explicit key,
  assert.equal(r.status,'mismatch');
  assert.equal((await verifyPhoto(p,jpeg,{apiKey:'test',request:async()=>new Response('',{status:503})})).status,'unavailable');
 });
-test('candidate is stored privately and never modifies inventory before review',async()=>{
+test('a rejected candidate is not published and is automatically retried without a review queue',async()=>{
  const queries=[];const db={release(){},async query(sql,args){queries.push({sql,args});if(sql.includes('pg_try_advisory_lock'))return {rows:[{ok:true}]};if(sql.startsWith('SELECT p.id'))return {rows:[{id:'p',data:{...p,...productPhotoKeys(p)}}]};if(sql.startsWith('SELECT data FROM products'))return {rows:[{data:{...p,...productPhotoKeys(p)}}]};return {rows:[]}}};
- await processImageJob({connect:async()=>db},{lookup:async()=>selectReviewPhoto(p,[candidate],host),cacheAsset:async()=>jpeg});
- assert.ok(queries.some(c=>c.sql.includes('INSERT INTO product_photo_candidates')));
- assert.ok(queries.some(c=>c.args?.includes('review')));
+ await processImageJob({connect:async()=>db},{lookup:async()=>selectReviewPhoto(p,[candidate],host),cacheAsset:async()=>jpeg,pipeline:async()=>({result:null,asset:null})});
+ assert.ok(!queries.some(c=>c.sql.includes('INSERT INTO product_photo_candidates')));
+ assert.ok(queries.some(c=>c.args?.includes('not_found')));
  assert.ok(!queries.some(c=>c.sql.startsWith('UPDATE products SET data')));
  assert.ok(validPhotoKey(masterIdentity(p).key));assert.equal(validPhotoKey('bad'),false);
  assert.match(missingSQL,/count\(DISTINCT p.store_id\)/);

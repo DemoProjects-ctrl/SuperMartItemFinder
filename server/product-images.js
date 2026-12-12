@@ -1,5 +1,5 @@
-import {generationSchema,referencePipeline,searchOpenverse} from './reference-images.js';
-import {saveCandidate} from './photo-review.js';
+import {generationSchema,searchOpenverse} from './reference-images.js';
+import {automaticPhotoPipeline,fetchAutomaticPhoto} from './automatic-photos.js';
 import {masterIdentity,qualifiedName,findMasterPhoto,upsertMasterPhoto,attachMissingMaster,cacheAutoAsset,productPhotoKeys} from './master-photos.js';
 import {normalize,packageKey} from './catalog.js';
 export const imageSchema=generationSchema+`
@@ -12,7 +12,7 @@ const sizePattern=/\b(\d+(?:\.\d+)?)\s*(kilograms?|kgs?|grams?|gms?|millilitres?
 function embeddedSize(s){const m=[...String(s||'').matchAll(sizePattern)].at(-1);if(!m)return '';const units=m[2].toLowerCase();const u=/^kg|^kilo/.test(units)?'kg':/^ml|^milli[l]/.test(units)?'ml':/^mg/.test(units)?'mg':/^l/.test(units)?'l':'g';return packageKey({packageSize:m[1]+u})}
 const strippedName=s=>normalize(String(s||'').replace(sizePattern,' '));
 export function imageIdentity(p){return {barcode:String(p.barcode||'').replace(/\s/g,''),name:strippedName(p.name),brand:normalize(p.brand),size:packageKey(p)||embeddedSize(p.name),category:normalize(p.category)}}
-export const imageKey=p=>'v5:'+masterIdentity(p).key;
+export const imageKey=p=>'v6:'+masterIdentity(p).key;
 const codeKey=v=>/^\d{8,14}$/.test(String(v||''))?String(v).replace(/^0+(?=\d)/,''):'';
 const apiHosts=new Set(['world.openfoodfacts.org','world.openbeautyfacts.org','world.openproductsfacts.org','world.openpetfoodfacts.org']);
 const commonsHost='commons.wikimedia.org',modernHost='search.openfoodfacts.org';
@@ -137,30 +137,38 @@ async function searchCommons(p,db,request){
  }
  return null
 }
-export async function lookupPhoto(p,db,request=fetch){
- const identity=imageIdentity(p),host=providerHost(p),barcode=identity.barcode;
- const file=commonsFile(p);
- if(file)try{const u=new URL('https://'+commonsHost+'/w/api.php');u.search=new URLSearchParams({action:'query',format:'json',prop:'imageinfo',titles:'File:'+file,iiprop:'url|mime|extmetadata',iiurlwidth:'500',iiextmetadatafilter:'Artist|LicenseShortName|LicenseUrl'});const {body}=await getJson(u,db,request);const match=commonsPhoto(body,file);if(match)return match}catch{}
- if(!identity.name)return null;
- let error=null;
+// Yield candidates lazily: a wrong first result does not stop later catalogues.
+export async function* lookupPhotoCandidates(p,db,request=fetch){
+ const identity=imageIdentity(p),host=providerHost(p),file=commonsFile(p);
+ let error=null,seen=new Set(),modernFailed=false;
+ const unique=rows=>rows.filter(r=>r&&!seen.has(r.image)&&(seen.add(r.image),true));
+ if(file)try{const u=new URL('https://'+commonsHost+'/w/api.php');u.search=new URLSearchParams({action:'query',format:'json',prop:'imageinfo',titles:'File:'+file,iiprop:'url|mime|extmetadata',iiurlwidth:'500',iiextmetadatafilter:'Artist|LicenseShortName|LicenseUrl'});const {body}=await getJson(u,db,request);const match=commonsPhoto(body,file);if(match)yield {...match,curatedGeneric:true}}catch(e){error=e}
+ if(!identity.name)return;
  const query=[...new Set((identity.brand+' '+identity.name).trim().split(/\s+/))].join(' ').slice(0,240);
- try{
-  // The modern official text-search service replaces legacy CGI for food. If unsupported or no result, use legacy search.
-  if(host==='world.openfoodfacts.org'){
+ function matches(candidates,actual){
+  const exact=selectPhoto(p,candidates,actual);
+  const review=selectReviewPhoto(p,candidates,actual);
+  // If an identity is ambiguous, each independently matching candidate still needs a visual check.
+  const individual=identity.size?candidates.filter(c=>nameMatch(p,c)).slice(0,3).map(c=>selectPhoto(p,[c],actual)):[];
+  return unique([exact,...individual,review]);
+ }
+ if(host==='world.openfoodfacts.org')try{
    const modern=new URL('https://'+modernHost+'/search');modern.search=new URLSearchParams({q:query,langs:'en',page:'1',page_size:'30',fields});
    const {body}=await getJson(modern,db,request);
    const hits=Array.isArray(body.hits)?body.hits:Array.isArray(body.products)?body.products:[];
-   const candidates=hits.map(h=>h._source||h);const match=selectPhoto(p,candidates,host)||selectReviewPhoto(p,candidates,host);if(match)return match;
-  }
+   for(const match of matches(hits.map(h=>h._source||h),host))yield match;
+ }catch(e){error=e;modernFailed=true}
+ if(!modernFailed)try{
   const legacy=new URL('https://'+host+'/cgi/search.pl');legacy.search=new URLSearchParams({search_terms:query,search_simple:'1',action:'process',json:'1',page_size:'30',fields});
   const {host:actual,body}=await getJson(legacy,db,request);
-  const candidates=Array.isArray(body.products)?body.products:[];const match=selectPhoto(p,candidates,actual)||selectReviewPhoto(p,candidates,actual);if(match)return match;
-
- }catch(e){error=e}
- // Independent open-licensed photo source, not a workaround against Open Facts rate limits.
- try{const alternative=await searchCommons(p,db,request);if(alternative)return alternative}catch(e){error=error||e}
+  for(const match of matches(Array.isArray(body.products)?body.products:[],actual))yield match;
+ }catch(e){error=error||e}
+ try{const alternative=await searchCommons(p,db,request);for(const match of unique([alternative]))yield match}catch(e){error=error||e}
  if(error)throw error;
- return null
+}
+export async function lookupPhoto(p,db,request=fetch){
+ for await(const candidate of lookupPhotoCandidates(p,db,request))return candidate;
+ return null;
 }
 export async function queueProductImage(db,id,p,force=false){
  if(p.image){await db.query('DELETE FROM product_image_jobs WHERE product_id=$1',[id]);return}
@@ -168,28 +176,47 @@ export async function queueProductImage(db,id,p,force=false){
  if(force)await db.query('DELETE FROM product_image_cache WHERE cache_key=$1 AND result IS NULL',[key]);
  await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status) VALUES($1,$2,'pending') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status='pending',attempts=0,retry_at=now(),updated_at=now() WHERE product_image_jobs.cache_key<>EXCLUDED.cache_key OR $3",[id,key,force])
 }
-export async function processImageJob(pool,{lookup=lookupPhoto,cacheAsset=cacheAutoAsset,pipeline=referencePipeline,extraSearch=lookup===lookupPhoto?searchOpenverse:null}={}){
+export async function processImageJob(pool,{lookup=lookupPhoto,cacheAsset=lookup===lookupPhoto?fetchAutomaticPhoto:cacheAutoAsset,pipeline=automaticPhotoPipeline,extraSearch=lookup===lookupPhoto?searchOpenverse:null}={}){
  const db=await pool.connect();let locked=false;
  try{
   locked=(await db.query('SELECT pg_try_advisory_lock(72418039) AS ok')).rows[0]?.ok;if(!locked)return false;
-  const row=(await db.query("SELECT p.id,p.data,j.status,j.attempts FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id LEFT JOIN product_image_jobs j ON j.product_id=p.id WHERE COALESCE(p.data->>'image','')='' AND s.demo=false AND u.partner_access=true AND (j.product_id IS NULL OR j.retry_at<=now() OR j.cache_key NOT LIKE 'v5:%') ORDER BY j.retry_at NULLS FIRST,p.id LIMIT 1")).rows[0];if(!row)return false;
+  const row=(await db.query("SELECT p.id,p.data,j.status,j.attempts FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id LEFT JOIN product_image_jobs j ON j.product_id=p.id WHERE COALESCE(p.data->>'image','')='' AND s.demo=false AND u.partner_access=true AND (j.product_id IS NULL OR j.retry_at<=now() OR j.cache_key NOT LIKE 'v6:%') ORDER BY j.retry_at NULLS FIRST,p.id LIMIT 1")).rows[0];if(!row)return false;
   const key=imageKey(row.data);let result,asset=null;
   try{
    result=await findMasterPhoto(db,row.data);
    if(!result){
     const cached=(await db.query('SELECT result FROM product_image_cache WHERE cache_key=$1 AND expires>now()',[key])).rows[0];
-    let lookupError=null;try{result=cached?cached.result:await lookup(row.data,db)}catch(e){lookupError=e;result=null}
-    if(!result&&extraSearch){const alternatives=await extraSearch(row.data,{db});for(const candidate of alternatives){const bytes=await cacheAsset(candidate.image);if(bytes){result=candidate;asset=bytes;break}}}
-    if(!result&&lookupError)throw lookupError;
-    if(!cached)await db.query("INSERT INTO product_image_cache VALUES($1,$2,now()+$3*interval '1 day') ON CONFLICT(cache_key) DO UPDATE SET result=EXCLUDED.result,expires=EXCLUDED.expires",[key,result?JSON.stringify(result):null,result?180:7]);
-    if(result){asset=asset||await cacheAsset(result.image);if(!asset)throw new RetryError('Catalogue photo could not be downloaded',30);({result,asset}=await pipeline(db,row.data,result,asset));if(extraSearch&&result.reviewOnly){const alternatives=await extraSearch(row.data,{db});for(const candidate of alternatives){if(candidate.image===result.image)continue;const bytes=await cacheAsset(candidate.image);if(!bytes)continue;const next=await pipeline(db,row.data,candidate,bytes);if(!next.result.reviewOnly){({result,asset}=next);break}}}}
+    if(!cached||cached.result){
+     let lookupError=null,downloadError=false,attempts=0;const seen=new Set();
+     async function evaluate(candidate){
+      if(!candidate||seen.has(candidate.image)||attempts>=6)return false;
+      seen.add(candidate.image);attempts++;
+      const bytes=await cacheAsset(candidate.image);if(!bytes){downloadError=true;return false}
+      const next=await pipeline(db,row.data,candidate,bytes);
+      if(!next?.result||next.result.reviewOnly)return false;
+      ({result,asset}=next);return true;
+     }
+     // Save only validated candidates; external source URLs never become the displayed asset.
+     try{
+      if(cached?.result)await evaluate(cached.result);
+      if(!result){
+       if(lookup===lookupPhoto){for await(const candidate of lookupPhotoCandidates(row.data,db)){if(await evaluate(candidate)||attempts>=4)break}}
+       else await evaluate(await lookup(row.data,db));
+      }
+     }catch(e){lookupError=e}
+     if(!result&&extraSearch&&!(lookupError?.message||'').startsWith('Photo verification')){
+      try{for(const candidate of await extraSearch(row.data,{db})){if(await evaluate(candidate)||attempts>=6)break}}catch(e){lookupError=lookupError||e}
+     }
+     if(!result&&lookupError)throw lookupError;
+     if(!result&&downloadError)throw new RetryError('Catalogue photograph unavailable for download',30);
+     if(!result)await db.query("INSERT INTO product_image_cache VALUES($1,NULL,now()+interval '1 day') ON CONFLICT(cache_key) DO UPDATE SET result=NULL,expires=EXCLUDED.expires",[key]);
+    }
    }
-  }catch(e){const minutes=e.minutes||15;console.info('Product photo retry:',e.message);await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,'retry',1,now()+$3*interval '1 minute') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status='retry',attempts=product_image_jobs.attempts+1,retry_at=EXCLUDED.retry_at,updated_at=now() WHERE product_image_jobs.cache_key=$2 OR product_image_jobs.cache_key NOT LIKE 'v5:%'",[row.id,key,minutes]);return true}
+  }catch(e){const minutes=e.minutes||15;console.info('Product photo retry:',e.message);await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,'retry',1,now()+$3*interval '1 minute') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status='retry',attempts=product_image_jobs.attempts+1,retry_at=EXCLUDED.retry_at,updated_at=now() WHERE product_image_jobs.cache_key=$2 OR product_image_jobs.cache_key NOT LIKE 'v6:%'",[row.id,key,minutes]);return true}
   await db.query('BEGIN');try{const live=(await db.query('SELECT data FROM products WHERE id=$1 FOR UPDATE',[row.id])).rows[0];if(live&&!live.data.image&&imageKey(live.data)===key){
-   if(result?.reviewOnly){await saveCandidate(db,live.data,result,asset)}
-   else if(result){const linked=result.imageLibraryId?result:await upsertMasterPhoto(db,live.data,asset,result);if(linked){await db.query('UPDATE products SET data=data||$1::jsonb WHERE id=$2',[JSON.stringify({...linked,...productPhotoKeys(live.data)}),row.id]);await attachMissingMaster(db,live.data,linked);console.info('Product photo saved to shared catalogue');result=linked}else result=null}
-   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,$3,1,now()+interval '7 days') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[row.id,key,result?.reviewOnly?'review':result?'matched':'not_found']);
-   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) SELECT p.id,$1,$2,1,now()+interval '7 days' FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id WHERE p.id<>$3 AND p.data->>'photoKey'=$4 AND COALESCE(p.data->>'image','')='' AND s.demo=false AND u.partner_access=true ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[key,result?.reviewOnly?'review':result?'matched':'not_found',row.id,masterIdentity(live.data).key])
+   if(result&&!result.reviewOnly){const linked=result.imageLibraryId?result:await upsertMasterPhoto(db,live.data,asset,result);if(linked){await db.query('UPDATE products SET data=data||$1::jsonb WHERE id=$2',[JSON.stringify({...linked,...productPhotoKeys(live.data)}),row.id]);await attachMissingMaster(db,live.data,linked);console.info('Product photo saved to shared catalogue');result=linked}else result=null}
+   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) VALUES($1,$2,$3,1,now()+interval '1 day') ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[row.id,key,result?'matched':'not_found']);
+   await db.query("INSERT INTO product_image_jobs(product_id,cache_key,status,attempts,retry_at) SELECT p.id,$1,$2,1,now()+interval '1 day' FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id WHERE p.id<>$3 AND p.data->>'photoKey'=$4 AND COALESCE(p.data->>'image','')='' AND s.demo=false AND u.partner_access=true ON CONFLICT(product_id) DO UPDATE SET cache_key=EXCLUDED.cache_key,status=EXCLUDED.status,retry_at=EXCLUDED.retry_at,updated_at=now()",[key,result?'matched':'not_found',row.id,masterIdentity(live.data).key])
   }await db.query('COMMIT')}catch(e){await db.query('ROLLBACK');throw e}
   return true;
  }finally{if(locked)await db.query('SELECT pg_advisory_unlock(72418039)').catch(()=>{});db.release()}

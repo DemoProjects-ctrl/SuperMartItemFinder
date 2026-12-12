@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {LayoutGrid,ChevronLeft,ChevronRight,X,Package} from 'lucide-react';
 import {fixtures} from '../server/floors.js';
 import {ProductPhoto} from './ProductPhoto.jsx';
+import {photoPreview} from './photo-preview.js';
 import {describeSpot} from './WhereIsIt.jsx';
 
 export const ShelfIcon=LayoutGrid;
@@ -9,9 +10,11 @@ const PAGE=10,WALLS=[['plaster','Plaster','#D5B5BC'],['2050','2050','#B9C7D8'],[
 const rupees=n=>'₹'+new Intl.NumberFormat('en-IN').format(Number(n)||0);
 const ageText=t=>{if(!t)return 'Check time not recorded';const d=Math.max(0,Math.floor((Date.now()-new Date(t).getTime())/864e5));return 'Checked '+(d<1?'today':d===1?'yesterday':d+' days ago')};
 function ShelfImage({product,register}){
-  const [failed,setFailed]=useState(false);
-  useEffect(()=>setFailed(false),[product.image]);
-  return product.image&&!failed?<img className="sw-img" ref={register} src={product.image} alt="" loading="lazy" decoding="async" onError={()=>setFailed(true)}/>:<span className="sw-fallback" ref={register} aria-hidden="true"><Package size={52} strokeWidth={1.5}/></span>;
+  const primary=product.image||'',preview=photoPreview(product),[failed,setFailed]=useState([]);
+  const source=primary&&!failed.includes(primary)?primary:preview&&!failed.includes(preview)?preview:'';
+  useEffect(()=>setFailed([]),[primary,preview]);
+  const illustrative=source&&source===preview;
+  return source?<><img className="sw-img" ref={register} src={source} alt={illustrative?'Illustrative food photograph':''} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>setFailed(old=>[...old,source])}/>{illustrative&&<span className="sw-photo-label">Illustrative</span>}</>:<span className="sw-fallback" ref={register} aria-hidden="true"><Package size={52} strokeWidth={1.5}/></span>;
 }
 function offsetIn(el,root){let x=0,y=0,n=el;while(n&&n!==root){x+=n.offsetLeft;y+=n.offsetTop;n=n.offsetParent}return {x,y}}
 
