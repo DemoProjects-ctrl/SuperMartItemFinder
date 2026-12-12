@@ -75,3 +75,8 @@ input,select,textarea{border:1px solid var(--line)}
 .exact-location-list{display:grid;gap:7px;margin:10px 0}.exact-location-list button{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid #d5b5bc;background:var(--surface);color:var(--text);padding:10px;border-radius:10px;cursor:pointer}.exact-location-list button>span:nth-child(2){flex:1;min-width:0}.exact-location-list small{display:block;margin-top:3px;color:var(--muted)}.exact-location-dot{width:14px;height:14px;border-radius:4px;background:#e0687f;box-shadow:0 0 0 2px #d5b5bc;flex:none}.exact-location-list button:disabled{cursor:default}
 
 }
+
+/* Branch-scoped inventory controls, matching both existing themes. */
+.btn.destructive{border:1px solid #ab5261;color:var(--text);background:var(--rose);color:#47252d}
+:root[data-theme=dark] .btn.destructive{background:#67434f;color:#f9e0e5;border-color:#ac7784}
+.inventory-controls{margin:16px 0}.inventory-controls .field{flex:1;min-width:180px}.inventory-controls .field span{display:flex;align-items:center;gap:6px}.inventory-controls .section-title{flex-wrap:wrap}.inventory-controls .row-actions{flex-wrap:wrap}
